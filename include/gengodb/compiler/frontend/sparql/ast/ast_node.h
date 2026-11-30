@@ -9,11 +9,18 @@ namespace gengodb::sparql::ast {
 enum class NodeType : uint8_t {
    QUERY,
    PROLOGUE,
+   BASE_DECL,
    PREFIX_DECL,
-   GROUP_GRAPH_PATTERN,
-   TRIPLES_BLOCK,
+   DATASET_CLAUSE,
+   PROJECTION_ITEM,
+   SOLUTION_MODIFIER,
+   GROUP_CONDITION,
+   ORDER_CONDITION,
+   GRAPH_PATTERN,
    TRIPLE_PATTERN,
+   PROPERTY_PATH,
    TERM,
+   EXPRESSION,
 };
 
 class AstNode {
