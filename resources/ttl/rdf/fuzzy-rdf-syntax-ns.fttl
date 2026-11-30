@@ -1,4 +1,4 @@
-@prefix frdf: <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> .
+@prefix frdf: <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -6,30 +6,30 @@
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
 frdf:defaultTNorm a owl:AnnotationProperty ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "defaultTNorm" ;
     rdfs:comment "The default t-norm for this FRDF ontology; an implementation may override it." .
 
-<https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> a owl:Ontology ;
+<https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> a owl:Ontology ;
     dc:title "The crisp vocabulary of a fuzzy RDF" ;
     dc:date "2026-11-24" ;
     dc:description "This is one out of many extensions of the RDF introducing fuzzy concepts (FRDF). All triples defining the FuzzyRDF schema are crisp, meaning they have an absolute ground truth value of 1.0." ;
     frdf:defaultTNorm frdf:ProductNorm .
 
 frdf:FuzzyResource a frdf:FuzzyClass ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "FuzzyResource" ;
     rdfs:comment "The fuzzy class resource." ;
     rdfs:subClassOf rdfs:Resource .
 
 frdf:FuzzyClass a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "FuzzyClass" ;
     rdfs:comment "The fuzzy class" ;
     rdfs:subClassOf rdfs:Class .
 
 frdf:FuzzyProperty a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "FuzzyProperty" ;
     rdfs:comment "The class of fuzzy RDF properties." ;
     rdfs:subClassOf rdf:Property .
@@ -85,7 +85,7 @@ rdfs:Datatype a frdf:FuzzyClass .
 ### ------------------------------------------------------------------------------------------------
 
 frdf:TruthValue a rdfs:Datatype ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "TruthValue" ;
     rdfs:comment "The datatype of truth values between 0 and 1, inclusive." ;
     owl:equivalentClass [
@@ -98,7 +98,7 @@ frdf:TruthValue a rdfs:Datatype ;
     ] .
 
 frdf:truth a rdf:Property, owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "truth" ;
     rdfs:comment "RDF representation of the truth degree of the subject FRDF statement" ;
     rdfs:domain rdf:Statement ;
@@ -119,76 +119,76 @@ frdf:truth a rdf:Property, owl:DatatypeProperty ;
 ### =================================================================================================
 
 frdf:TruthFunction a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "TruthFunction" ;
     rdfs:comment "A function that computes an FRDF truth value from one or more inputs." ;
     rdfs:subClassOf rdfs:Resource .
 
 frdf:Membership a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "Membership" ;
     rdfs:comment "A function that computes a truth degree for class membership" ;
     rdfs:subClassOf frdf:TruthFunction .
 
 frdf:hasMembership a rdf:Property ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "hasMembership" ;
     rdfs:comment "The subject has the object as fuzzy membership" ;
     rdfs:domain frdf:FuzzyClass ;
     rdfs:range frdf:Membership .
 
 frdf:expressedBy a rdf:Property ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "expressedBy" ;
     rdfs:comment "The subject truth function is expressed by the object expression" ;
     rdfs:domain frdf:TruthFunction ;
     rdfs:range frdf:TruthExpression .
 
 frdf:TruthExpression a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "TruthExpression" ;
     rdfs:comment "An expression whose evaluation yields an FRDF truth value." ;
     rdfs:subClassOf rdfs:Resource .
 
 frdf:MembershipExpression a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "MembershipExpression" ;
     rdfs:comment "An expression defining a membership function." ;
     rdfs:subClassOf frdf:TruthExpression .
 
 frdf:HaskellTruthExpression a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "HaskellTruthExpression" ;
     rdfs:comment "A Haskell expression that computes an FRDF truth value." ;
     rdfs:subClassOf frdf:TruthExpression .
 
 frdf:HaskellMembershipExpression a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "HaskellMembershipExpression" ;
     rdfs:comment "A Haskell expression defining a membership function." ;
     rdfs:subClassOf frdf:MembershipExpression, frdf:HaskellTruthExpression .
 
 frdf:HaskellHedgeExpression a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "HaskellHedgeExpression" ;
     rdfs:comment "A Haskell expression defining a hedge." ;
     rdfs:subClassOf frdf:HaskellTruthExpression .
 
 frdf:HaskellTNormExpression a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "HaskellTNormExpression" ;
     rdfs:comment "A Haskell expression defining a t-norm." ;
     rdfs:subClassOf frdf:HaskellTruthExpression .
 
 frdf:expressionText a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "expressionText" ;
     rdfs:comment "The Haskell expression text" ;
     rdfs:domain frdf:HaskellTruthExpression ;
     rdfs:range xsd:string .
 
 frdf:evaluates a rdf:Property ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "evaluates" ;
     rdfs:comment "The data property whose values are used as input to the membership function" ;
     rdfs:domain frdf:Membership ;
@@ -202,13 +202,13 @@ frdf:evaluates a rdf:Property ;
 ### ------------------------------------------------------------------------------------------------
 
 frdf:Hedge a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "Hedge" ;
     rdfs:comment "A fuzzy hedge" ;
     rdfs:subClassOf frdf:TruthFunction .
 
 frdf:Very a frdf:Hedge ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "Very" ;
     rdfs:comment "The VERY fuzzy hedge" ;
     frdf:expressedBy [
@@ -217,7 +217,7 @@ frdf:Very a frdf:Hedge ;
     ] .
 
 frdf:Extremely a frdf:Hedge ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "Extremely" ;
     rdfs:comment "The EXTREMELY fuzzy hedge" ;
     frdf:expressedBy [
@@ -226,7 +226,7 @@ frdf:Extremely a frdf:Hedge ;
     ] .
 
 frdf:MoreOrLess a frdf:Hedge ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "MoreOrLess" ;
     rdfs:comment "The MORE_OR_LESS fuzzy hedge" ;
     frdf:expressedBy [
@@ -235,7 +235,7 @@ frdf:MoreOrLess a frdf:Hedge ;
     ] .
 
 frdf:Not a frdf:Hedge ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "Not" ;
     rdfs:comment "The NOT fuzzy hedge" ;
     frdf:expressedBy [
@@ -257,13 +257,13 @@ frdf:Not a frdf:Hedge ;
 ### =================================================================================================
 
 frdf:TNorm a rdfs:Class ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "TNorm" ;
     rdfs:comment "A binary fuzzy logical conjunction operator" ;
     rdfs:subClassOf frdf:TruthFunction .
 
 frdf:ProductNorm a frdf:TNorm ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "ProductNorm" ;
     rdfs:comment "The product t-norm" ;
     frdf:expressedBy [
@@ -272,7 +272,7 @@ frdf:ProductNorm a frdf:TNorm ;
     ] .
 
 frdf:MinNorm a frdf:TNorm ;
-    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/pi-fuzzy-rdf#> ;
+    rdfs:isDefinedBy <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#> ;
     rdfs:label "MinNorm" ;
     rdfs:comment "The minimum t-norm" ;
     frdf:expressedBy [

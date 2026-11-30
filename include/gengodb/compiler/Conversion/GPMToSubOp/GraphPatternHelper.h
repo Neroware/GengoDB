@@ -2,15 +2,7 @@
 #define GENGODB_COMPILER_CONVERSION_GPMTOSUBOP_TRIPLEEMITTER_H
 
 #include "gengodb/compiler/Conversion/GPMToSubOp/helpers.h"
-
-// #include "gengodb/compiler/Dialect/GPM/IR/GPMOps.h"
 #include "gengodb/compiler/Dialect/GraphSubOp/GraphSubOps.h"
-// #include "gengodb/compiler/Dialect/Variant/VariantOps.h"
-// #include "gengodb/semantics/Datatypes.h"
-// #include "lingodb/compiler/Dialect/DB/IR/DBOps.h"
-// #include "lingodb/compiler/Dialect/RelAlg/Transforms/QueryParameters.h"
-// #include "lingodb/compiler/Dialect/SubOperator/SubOperatorOps.h"
-// #include "lingodb/compiler/Dialect/SubOperator/Utils.h"
 
 namespace gengodb::compiler::dialect::gpm::lowering {
 using namespace lingodb::compiler::dialect;
