@@ -32,7 +32,9 @@
 // The parsing context.
 %param { gengodb::sparql::SparqlDriver& drv }
 
-
+%define parse.trace
+%define parse.error detailed
+%define parse.lac full
 %locations
 %code {
   #include "gengodb/compiler/frontend/sparql/driver.h"
@@ -43,7 +45,17 @@
 }
 
 %define api.token.prefix {TOK_}
-%token <std::string> SELECT
+// Terminals ([139]-[173]). The lexer strips the syntax around values (see lexer.l).
+%token <std::string> IRIREF   "IRI"            // <...>, value without the angle brackets
+%token <std::string> PNAME_NS "prefix"         // ex: , value without the colon
+%token <std::string> PNAME_LN "prefixed name"  // ex:local, value as written (PN_LOCAL escapes removed)
+%token <std::string> VAR      "variable"       // ?x / $x, value without the sigil
+%token LBRACE "{"
+%token RBRACE "}"
+%token DOT    "."
+%token STAR   "*"
+
+%token <std::string> A SELECT WHERE PREFIX
 
 %start query_unit
 
@@ -53,6 +65,9 @@ query_unit:
 ;
 %%
 
-// void gengodb::sparql::SparqlParser::error(const location_type& loc, const std::string& message) {
-//    throw gengodb::sparql::SparqlSyntaxError(message, loc);
-// }
+void
+gengodb::sparql::parser::error (const location_type& l, const std::string& m)
+{
+  drv.scanEnd();
+  throw gengodb::sparql::SparqlSyntaxError(m, l);
+}

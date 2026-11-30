@@ -110,27 +110,27 @@ std::string describeChar(char c) {
 %option noyywrap nounput noinput batch debug 8bit nodefault
 %option prefix="sparql_yy"
 
-/* [164] PN_CHARS_BASE (ASCII letters; every non-ASCII byte stands in for the Unicode ranges) */
-PN_CHARS_BASE   [A-Za-z\x80-\xFF]
-/* [165] PN_CHARS_U */
-PN_CHARS_U      ({PN_CHARS_BASE}|_)
-/* [167] PN_CHARS */
-PN_CHARS        ({PN_CHARS_U}|-|[0-9])
-/* [168] PN_PREFIX */
-PN_PREFIX       {PN_CHARS_BASE}(({PN_CHARS}|\.)*{PN_CHARS})?
-/* [170]-[173] PLX, PERCENT, HEX, PN_LOCAL_ESC */
-PLX             (%[0-9A-Fa-f]{2}|\\[_~.\-!$&'()*+,;=/?#@%])
-/* [169] PN_LOCAL */
-PN_LOCAL        ({PN_CHARS_U}|:|[0-9]|{PLX})(({PN_CHARS}|\.|:|{PLX})*({PN_CHARS}|:|{PLX}))?
-/* [140] PNAME_NS, [141] PNAME_LN */
-PNAME_NS        {PN_PREFIX}?:
-PNAME_LN        {PNAME_NS}{PN_LOCAL}
-/* [166] VARNAME (without the spec's extra Unicode combining ranges) */
-VARNAME         ({PN_CHARS_U}|[0-9])({PN_CHARS_U}|[0-9])*
-/* [139] IRIREF */
-IRIREF          <[^<>"{}|^`\\\x00-\x20]*>
+/* [164] pn_chars_base (ASCII letters; every non-ASCII byte stands in for the Unicode ranges) */
+pn_chars_base   [A-Za-z\x80-\xFF]
+/* [165] pn_chars_u */
+pn_chars_u      ({pn_chars_base}|_)
+/* [167] pn_chars */
+pn_chars        ({pn_chars_u}|-|[0-9])
+/* [168] pn_prefix */
+pn_prefix       {pn_chars_base}(({pn_chars}|\.)*{pn_chars})?
+/* [170]-[173] plx, percent, hex, pn_local_esc */
+plx             (%[0-9A-Fa-f]{2}|\\[_~.\-!$&'()*+,;=/?#@%])
+/* [169] pn_local */
+pn_local        ({pn_chars_u}|:|[0-9]|{plx})(({pn_chars}|\.|:|{plx})*({pn_chars}|:|{plx}))?
+/* [140] pname_ns, [141] pname_ln */
+pname_ns        {pn_prefix}?:
+pname_ln        {pname_ns}{pn_local}
+/* [166] varname (without the spec's extra Unicode combining ranges) */
+varname         ({pn_chars_u}|[0-9])({pn_chars_u}|[0-9])*
+/* [139] iriref */
+iriref          <[^<>"{}|^`\\\x00-\x20]*>
 /* Any other word: not a token. Matched only to give a better error message than for a single character. */
-WORD            [A-Za-z_][A-Za-z0-9_]*
+word            [A-Za-z_][A-Za-z0-9_]*
 
 %{
   // Code run each time a pattern is matched.
@@ -151,8 +151,57 @@ WORD            [A-Za-z_][A-Za-z0-9_]*
 \n+                 { loc.lines(yyleng); loc.step(); }
 "#"[^\n]*           { loc.step(); /* [162] comment */ }
 
+"{"                 { return gengodb::sparql::parser::make_LBRACE(loc); }
+"}"                 { return gengodb::sparql::parser::make_RBRACE(loc); }
+"."                 { return gengodb::sparql::parser::make_DOT(loc); }
+"*"                 { return gengodb::sparql::parser::make_STAR(loc); }
+
+A                   { MAKE_KEYWORD(A); }
 SELECT              { MAKE_KEYWORD(SELECT); }
+WHERE               { MAKE_KEYWORD(WHERE); }
+PREFIX              { MAKE_KEYWORD(PREFIX); }
+
+{iriref}            { return gengodb::sparql::parser::make_IRIREF(std::string(yytext + 1, yyleng - 2), loc); }
+{pname_ln}          { return gengodb::sparql::parser::make_PNAME_LN(unescapeLocalName(yytext, yyleng), loc); }
+{pname_ns}          { return gengodb::sparql::parser::make_PNAME_NS(std::string(yytext, yyleng - 1), loc); }
+[?$]{varname}       { return gengodb::sparql::parser::make_VAR(std::string(yytext + 1, yyleng - 1), loc); }
+
+{word}              {
+                      std::string word(yytext, yyleng);
+                      std::string hint = word == "A" ? " (the keyword 'a' is case-sensitive)" : "";
+                      throw gengodb::sparql::SparqlSyntaxError("unknown keyword '" + word + "'" + hint, loc);
+                    }
+.                   { throw gengodb::sparql::SparqlSyntaxError("invalid character " + describeChar(yytext[0]), loc); }
 
 <<EOF>>             return gengodb::sparql::parser::make_YYEOF(loc);
 
 %%
+
+void
+gengodb::sparql::SparqlDriver::scanBegin (bool isFile)
+{
+  yy_flex_debug = traceScanning;
+  if (file.empty () || file == "-")
+    yyin = stdin;
+  if(!isFile) {
+     const char* sparql = file.c_str();
+     YY_BUFFER_STATE buffer = yy_scan_string(sparql);
+     yy_switch_to_buffer(buffer);
+  }
+  else if (!(yyin = fopen (file.c_str (), "r")))
+    {
+      std::cerr << "cannot open " << file << ": " << strerror (errno) << '\n';
+      exit (EXIT_FAILURE);
+    }
+}
+
+void
+gengodb::sparql::SparqlDriver::scanEnd ()
+{
+  if (YY_CURRENT_BUFFER) {
+      yy_delete_buffer(YY_CURRENT_BUFFER);
+   }
+   if (yyin && yyin != stdin) {
+      fclose (yyin);
+   }
+}
