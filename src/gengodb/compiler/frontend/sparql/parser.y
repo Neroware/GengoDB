@@ -5,7 +5,7 @@
 // The parser builds a purely syntactic AST: prefixed names stay unexpanded, nothing is checked semantically.
 //
 // All generated symbols are isolated from the SQL parser: namespace gengodb::sparql, class SparqlParser,
-// location file sparql_location.hh, scanner function sparql_yylex.
+// location file location.hh, scanner function sparql_yylex.
 
 %skeleton "lalr1.cc"
 %require "3.8.2"
@@ -32,6 +32,8 @@
 // The parsing context.
 %param { gengodb::sparql::SparqlDriver& drv }
 
+
+%locations
 %code {
   #include "gengodb/compiler/frontend/sparql/driver.h"
   #include "gengodb/compiler/frontend/sparql/frontend_error.h"
@@ -39,6 +41,9 @@
   #define yylex sparql_yylex
   #define mkNode drv.nf.node
 }
+
+%define api.token.prefix {TOK_}
+%token <std::string> SELECT
 
 %start query_unit
 

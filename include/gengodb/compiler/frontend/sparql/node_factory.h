@@ -1,7 +1,7 @@
 #ifndef GENGODB_COMPILER_FRONTEND_SPARQL_NODE_FACTORY_H
 #define GENGODB_COMPILER_FRONTEND_SPARQL_NODE_FACTORY_H
 
-#include "gengodb/compiler/frontend/sparql/generated/sparql_location.hh"
+#include "gengodb/compiler/frontend/sparql/generated/location.hh"
 
 #include <memory>
 #include <utility>

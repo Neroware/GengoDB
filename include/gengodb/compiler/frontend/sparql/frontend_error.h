@@ -1,7 +1,7 @@
 #ifndef GENGODB_COMPILER_FRONTEND_SPARQL_SPARQL_SYNTAX_ERROR_H
 #define GENGODB_COMPILER_FRONTEND_SPARQL_SPARQL_SYNTAX_ERROR_H
 
-#include "gengodb/compiler/frontend/sparql/generated/sparql_location.hh"
+#include "gengodb/compiler/frontend/sparql/generated/location.hh"
 
 #include <stdexcept>
 #include <string>

@@ -1,7 +1,7 @@
 #ifndef GENGODB_COMPILER_FRONTEND_SPARQL_AST_AST_NODE_H
 #define GENGODB_COMPILER_FRONTEND_SPARQL_AST_AST_NODE_H
 
-#include "gengodb/compiler/frontend/sparql/generated/sparql_location.hh"
+#include "gengodb/compiler/frontend/sparql/generated/location.hh"
 #include <cstdint>
 
 namespace gengodb::sparql::ast {
