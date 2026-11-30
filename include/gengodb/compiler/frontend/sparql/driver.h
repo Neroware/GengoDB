@@ -8,10 +8,10 @@
 #include <memory>
 #include <string>
 
-// #define SPARQL_YY_DECL \
-//    lingodb::parser::symbol_type sparql_yylex(gengodb::sparql::SparqlDriver& drv)
-// // ... and declare it for the SPARQL parser's sake.
-// SPARQL_YY_DECL;
+#define YY_DECL \
+   gengodb::sparql::parser::symbol_type sparql_yylex(gengodb::sparql::SparqlDriver& drv)
+// ... and declare it for the parser's sake.
+YY_DECL;
 
 namespace gengodb::sparql {
 
