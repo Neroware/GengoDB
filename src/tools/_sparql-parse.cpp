@@ -36,9 +36,11 @@ int main(int argc, char** argv) {
       std::shared_ptr<gengodb::sparql::ast::QueryNode> query;
       if (input == "-") {
          std::string text{std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>()};
-         // query = driver.parse(text);
+         driver.parse(text, false);
+         query = driver.result;
       } else {
-         // query = driver.parse(input, /*isFile=*/true);
+         driver.parse(input, true);
+         query = driver.result;
       }
       std::cout << gengodb::sparql::ast::dump(*query) << "\n";
       return 0;
