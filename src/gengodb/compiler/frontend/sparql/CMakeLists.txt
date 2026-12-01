@@ -8,7 +8,6 @@ ADD_FLEX_BISON_DEPENDENCY(sparql_lexer sparql_parser)
 
 add_library(MLIRSPARQLFrontend
         driver.cpp
-        _ast_printer.cpp
         frontend_error.cpp
         bound_algebra.cpp
         sparql_context.cpp

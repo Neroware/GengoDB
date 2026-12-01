@@ -77,11 +77,6 @@ target_link_libraries(sparql-to-mlir PUBLIC ${LIBS} MLIRSPARQLFrontend ${COMMON_
 set_target_properties(sparql-to-mlir PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(sparql-to-mlir PRIVATE ${COMPILE_DEFS})
 
-# sparql-parse: dump the AST of the new (flex/bison) SPARQL parser
-add_executable(sparql-parse _sparql-parse.cpp)
-target_link_libraries(sparql-parse PRIVATE MLIRSPARQLFrontend)
-set_target_properties(sparql-parse PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-
 # sparql-endpoint
 find_package(Threads REQUIRED)
 add_executable(sparql-endpoint sparql-endpoint.cpp)
