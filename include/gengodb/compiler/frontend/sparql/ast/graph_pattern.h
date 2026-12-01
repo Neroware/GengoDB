@@ -26,6 +26,7 @@ enum class GraphPatternType : uint8_t {
    GROUP,
    TRIPLES_BLOCK,
    OPTIONAL,
+   MINUS,
    UNION,
    GRAPH,
    FILTER,
@@ -59,6 +60,14 @@ class OptionalGraphPattern : public GraphPattern {
    public:
    static constexpr GraphPatternType cType = GraphPatternType::OPTIONAL;
    explicit OptionalGraphPattern(std::shared_ptr<GroupGraphPattern> pattern) : GraphPattern(cType), pattern(std::move(pattern)) {}
+
+   std::shared_ptr<GroupGraphPattern> pattern;
+};
+
+class MinusGraphPattern : public GraphPattern {
+   public:
+   static constexpr GraphPatternType cType = GraphPatternType::MINUS;
+   explicit MinusGraphPattern(std::shared_ptr<GroupGraphPattern> pattern) : GraphPattern(cType), pattern(std::move(pattern)) {}
 
    std::shared_ptr<GroupGraphPattern> pattern;
 };
