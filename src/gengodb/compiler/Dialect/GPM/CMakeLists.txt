@@ -6,6 +6,7 @@ add_mlir_dialect_library(MLIRGPM
         GPMTypes.cpp
         GPMAttributes.cpp
         Transforms/UnnestGraphPatterns.cpp
+        Transforms/LowerAlgebra.cpp
         Transforms/OptimizeGpmJoins.cpp
         Transforms/BindingColumnTransformer.cpp
         Transforms/AttachMetaData.cpp

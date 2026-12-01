@@ -6,6 +6,9 @@ void gpm::registerGpmTransformations() {
       return gpm::createUnnestGraphPatternsPass();
    });
    ::mlir::registerPass([]() -> std::unique_ptr<::mlir::Pass> {
+      return gpm::createLowerAlgebraPass();
+   });
+   ::mlir::registerPass([]() -> std::unique_ptr<::mlir::Pass> {
       return gpm::createOptimizeGpmJoinsPass();
    });
    ::mlir::registerPass([]() -> std::unique_ptr<::mlir::Pass> {
