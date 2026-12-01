@@ -19,3 +19,6 @@ add_library(MLIRSPARQLFrontend
         ${FLEX_sparql_lexer_OUTPUTS}
 )
 target_include_directories(MLIRSPARQLFrontend PUBLIC ${CMAKE_SOURCE_DIR}/include ${CMAKE_BINARY_DIR}/include)
+
+add_dependencies(MLIRSPARQLFrontend build_dialect_includes)
+target_link_libraries(MLIRSPARQLFrontend PUBLIC rdf4cpp::rdf4cpp)

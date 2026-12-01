@@ -73,7 +73,7 @@ target_compile_definitions(run-sparql PRIVATE ${COMPILE_DEFS})
 
 # sparql-to-mlir
 add_executable(sparql-to-mlir sparql-to-mlir.cpp)
-target_link_libraries(sparql-to-mlir PUBLIC ${LIBS} ${COMMON_LIBS} gengodb)
+target_link_libraries(sparql-to-mlir PUBLIC ${LIBS} MLIRSPARQLFrontend ${COMMON_LIBS} gengodb)
 set_target_properties(sparql-to-mlir PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(sparql-to-mlir PRIVATE ${COMPILE_DEFS})
 
