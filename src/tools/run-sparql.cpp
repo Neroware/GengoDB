@@ -5,7 +5,7 @@
 #include "lingodb/scheduler/Scheduler.h"
 #include "lingodb/utility/Setting.h"
 
-#include "gengodb/compiler/frontend/SparqlMLIRTranslator.h"
+#include "gengodb/compiler/frontend/sparql/sparql_mlir_translator.h"
 
 #include <fstream>
 #include <iostream>
@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
 
    std::string mlirText;
    try {
-      mlirText = translateSparqlToMLIRString(buf.str());
+      mlirText = gengodb::sparql::translateSparqlAlgebraToMLIRString(buf.str());
    } catch (const std::exception& e) {
       std::cerr << "Error translating SPARQL: " << e.what() << std::endl;
       return 1;

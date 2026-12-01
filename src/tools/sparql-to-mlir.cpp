@@ -1,5 +1,4 @@
 #include "features.h"
-#include "gengodb/compiler/frontend/SparqlMLIRTranslator.h"
 #include "gengodb/compiler/frontend/sparql/sparql_mlir_translator.h"
 
 #include "llvm/Support/raw_ostream.h"
@@ -8,8 +7,6 @@
 #include <iostream>
 #include <sstream>
 #include <string>
-
-constexpr const char* DEFAULT_GRAPH = "gengodb://sparql/settings/defaultGraph#rdf";
 
 int main(int argc, char** argv) {
    if (argc == 2 && std::string(argv[1]) == "--features") {
@@ -43,10 +40,10 @@ int main(int argc, char** argv) {
    try {
       switch (mode) {
          case Mode::Algebra:
-            gengodb::sparql::translateSparqlAlgebraToMLIR(buf.str(), llvm::outs(), DEFAULT_GRAPH);
+            gengodb::sparql::translateSparqlAlgebraToMLIR(buf.str(), llvm::outs(), gengodb::sparql::DEFAULT_RDF_GRAPH);
             break;
          case Mode::Dump:
-            llvm::outs() << gengodb::sparql::algebra::dump(*gengodb::sparql::buildSparqlAlgebra(buf.str(), DEFAULT_GRAPH)) << "\n";
+            llvm::outs() << gengodb::sparql::algebra::dump(*gengodb::sparql::buildSparqlAlgebra(buf.str(), gengodb::sparql::DEFAULT_RDF_GRAPH)) << "\n";
             break;
       }
    } catch (const std::exception& e) {

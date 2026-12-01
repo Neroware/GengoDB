@@ -371,10 +371,7 @@ mlir::LogicalResult verifyExpansionTerms(mlir::Operation* op, mlir::Attribute an
     return mlir::success();
 }
 ::mlir::LogicalResult gpm::BasicGraphPatternOp::verify() {
-    return gpm::detail::verifyGraphPatternBody(getOperation());
-}
-::mlir::LogicalResult gpm::OptionalGraphPatternOp::verify() {
-    return gpm::detail::verifyGraphPatternBody(getOperation());
+    return gpm::detail::verifyBasicGraphPatternBody(getOperation());
 }
 ::mlir::LogicalResult gpm::FuzzyGraphPatternOp::verify() {
     if (getTruthDegrAttr() && getThreshold().has_value()) {

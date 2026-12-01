@@ -100,7 +100,6 @@ llvm::SmallVector<std::tuple<mlir::Attribute, mlir::Attribute, mlir::Attribute>,
 inline bool isAllowedGraphPatternBodyOp(const mlir::Operation& nested) {
     return mlir::isa<gengodb::compiler::dialect::gpm::TriplePatternOp,
         gengodb::compiler::dialect::gpm::BasicGraphPatternOp,
-        gengodb::compiler::dialect::gpm::OptionalGraphPatternOp,
         gengodb::compiler::dialect::gpm::FuzzyGraphPatternOp,
         gengodb::compiler::dialect::gpm::BagOp,
         gengodb::compiler::dialect::gpm::FilterOp,
@@ -126,6 +125,16 @@ ColumnSet getPatternCreatedVariables(mlir::Region& pattern) {
         }
     });
     return res;
+}
+
+mlir::LogicalResult verifyBasicGraphPatternBody(mlir::Operation* op) {
+    auto patternOp = mlir::cast<gpm::GraphPatternOp>(op);
+    for (auto& nested : patternOp.getPattern().getOps()) {
+        if (!mlir::isa<gpm::TriplePatternOp, gpm::PathOp, tuples::ReturnOp>(nested)) {
+            return op->emitOpError("a basic graph pattern must only contain triple patterns and paths; combine patterns with the binary GPM operators (gpm.join, gpm.left_join, gpm.bag) instead of nesting them");
+        }
+    }
+    return mlir::success();
 }
 
 mlir::LogicalResult verifyGraphPatternBody(mlir::Operation* op) {
@@ -480,38 +489,6 @@ lingodb::compiler::dialect::relalg::ColumnSet gpm::BasicGraphPatternOp::getAvail
     return available;
 }
 bool gpm::BasicGraphPatternOp::canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column) {
-    return lingodb::compiler::dialect::relalg::detail::canColumnReach(getOperation(), source, target, column);
-}
-
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getCreatedVariables() {
-    return gpm::detail::getPatternCreatedVariables(getPattern());
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getUsedVariables() {
-    lingodb::compiler::dialect::relalg::ColumnSet res;
-    getPattern().walk([&](mlir::Operation* leaf){
-        if (mlir::isa<TriplePatternOp, PathOp>(leaf)) res.insert(mlir::cast<GPMOperator>(leaf).getUsedVariables());
-    });
-    return res;
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getCreatedColumns() {
-    return getCreatedVariables();
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getUsedColumns() {
-    lingodb::compiler::dialect::relalg::ColumnSet used;
-    getPattern().walk([&](mlir::Operation* leaf){
-        if (mlir::isa<TriplePatternOp, PathOp>(leaf)) used.insert(mlir::cast<GPMOperator>(leaf).getBoundVariables());
-    });
-    return used;
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getAvailableColumns(lingodb::compiler::dialect::relalg::AvailabilityCache& cache) {
-    lingodb::compiler::dialect::relalg::ColumnSet available;
-    if (auto child = mlir::dyn_cast_or_null<Operator>(getRel().getDefiningOp())) {
-        available.insert(cache.getAvailableColumnsFor(child));
-    }
-    available.insert(getCreatedColumns());
-    return available;
-}
-bool gpm::OptionalGraphPatternOp::canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column) {
     return lingodb::compiler::dialect::relalg::detail::canColumnReach(getOperation(), source, target, column);
 }
 

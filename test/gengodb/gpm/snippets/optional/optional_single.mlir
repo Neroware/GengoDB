@@ -1,19 +1,21 @@
-module  {
-    func.func @main() {
-        %res = subop.execution_group (){
-            %0 = gpm.relalg.named_graph column : @graphs::@ref({type = !gpm.graph_ref<"coffee", "file://resources/ttl/coffee/coffee.ttl#rdf">})
-            %bgp = gpm.basic_graph_pattern %0 (%arg : !tuples.tuplestream){
-                %1 = gpm.relalg.triple_pattern %arg @graphs::@ref(?{@vars::@who({type = !gpm.variable_binding})}, id{"http://example.org/eats"}, ?{@vars::@what({type = !gpm.variable_binding})})
-                tuples.return %1 : !tuples.tuplestream
-            }
-            %opt = gpm.optional_graph_pattern %bgp (%arg1 : !tuples.tuplestream){
-                %2 = gpm.relalg.triple_pattern %arg1 @graphs::@ref(?{@vars::@who}, id{"http://example.org/age"}, ?{@vars::@age({type = !gpm.variable_binding})})
-                tuples.return %2 : !tuples.tuplestream
-            }
-            %res_table = relalg.materialize %opt [@vars::@who, @vars::@age] => ["who", "age"] : !subop.local_table<[col1: !db.string, col2: !db.string],["who", "age"]>
-            subop.execution_group_return %res_table : !subop.local_table<[col1: !db.string, col2: !db.string],["who", "age"]>
-        } -> !subop.local_table<[col1: !db.string, col2: !db.string],["who", "age"]>
-        subop.set_result 0 %res : !subop.local_table<[col1: !db.string, col2: !db.string],["who", "age"]>
-        return
-    }
+module {
+  func.func @main() {
+    %0 = relalg.query (){
+      %1 = gpm.relalg.named_graph column : @graphs::@coffee({type = !gpm.graph_ref<"coffee", "file://resources/ttl/coffee/coffee.ttl#rdf">})
+      %2 = gpm.basic_graph_pattern %1 (%arg0: !tuples.tuplestream){
+        %7 = gpm.relalg.triple_pattern %arg0 @graphs::@coffee(?{@bgp::@who({type = !gpm.variable_binding})}, id{"http://example.org/eats"}, ?{@bgp::@what({type = !gpm.variable_binding})})
+        tuples.return %7 : !tuples.tuplestream
+      }
+      %3 = gpm.relalg.named_graph column : @graphs_u_1::@coffee({type = !gpm.graph_ref<"coffee", "file://resources/ttl/coffee/coffee.ttl#rdf">})
+      %4 = gpm.basic_graph_pattern %3 (%arg0: !tuples.tuplestream){
+        %7 = gpm.relalg.triple_pattern %arg0 @graphs_u_1::@coffee(?{@bgp_u_1::@who({type = !gpm.variable_binding})}, id{"http://example.org/age"}, ?{@bgp_u_1::@age({type = !gpm.variable_binding})})
+        tuples.return %7 : !tuples.tuplestream
+      }
+      %5 = gpm.left_join %2, %4  mapping: {@lj::@who({type = !gpm.variable_binding})=[@bgp::@who,@bgp_u_1::@who]} 
+      %6 = relalg.materialize %5 [@lj::@who,@bgp_u_1::@age] => ["who", "age"] : !subop.local_table<[col1$0 : !db.string, col2$0 : !db.string], ["who", "age"]>
+      relalg.query_return %6 : !subop.local_table<[col1$0 : !db.string, col2$0 : !db.string], ["who", "age"]>
+    } -> !subop.local_table<[col1$0 : !db.string, col2$0 : !db.string], ["who", "age"]>
+    subop.set_result 0 %0 : !subop.local_table<[col1$0 : !db.string, col2$0 : !db.string], ["who", "age"]>
+    return
+  }
 }

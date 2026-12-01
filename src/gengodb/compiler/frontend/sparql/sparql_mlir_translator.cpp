@@ -42,10 +42,6 @@
 #include <set>
 
 namespace gengodb::sparql {
-namespace {
-using namespace lingodb::compiler::dialect;
-using namespace gengodb::compiler::dialect;
-using namespace algebra;
 
 // file://resources/ttl/coffee/coffee.ttl#rdf -> "coffee" (MLIR-identifier-safe alias of a graph IRI)
 std::string uriAlias(const std::string& uri) {
@@ -59,6 +55,11 @@ std::string uriAlias(const std::string& uri) {
     if (r.empty() || std::isdigit(static_cast<unsigned char>(r[0]))) r = "g_" + r;
     return r;
 }
+
+namespace {
+using namespace lingodb::compiler::dialect;
+using namespace gengodb::compiler::dialect;
+using namespace algebra;
 
 class Translator {
     public:
@@ -754,6 +755,13 @@ void translateSparqlAlgebraToMLIR(const std::string& query, llvm::raw_ostream& o
     auto moduleOp = translateSparqlAlgebra(context, *algebra);
     moduleOp->print(out);
     moduleOp.erase();
+}
+
+std::string translateSparqlAlgebraToMLIRString(const std::string& query, const std::string& defaultGraph) {
+    std::string result;
+    llvm::raw_string_ostream os(result);
+    translateSparqlAlgebraToMLIR(query, os, defaultGraph);
+    return result;
 }
 
 } // namespace gengodb::sparql

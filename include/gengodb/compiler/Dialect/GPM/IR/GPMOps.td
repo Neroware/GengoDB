@@ -120,25 +120,6 @@ def BasicGraphPatternOp : GPM_Op<"basic_graph_pattern", [Pure,GPMOperator,GraphP
   let hasVerifier = 1;
 }
 
-def OptionalGraphPatternOp : GPM_Op<"optional_graph_pattern", [Pure,GPMOperator,GraphPatternOp,Operator,UnaryOperator]> {
-  let summary = "optional graph pattern (SPARQL OPTIONAL)";
-  let arguments = (ins TupleStream:$rel);
-  let results = (outs TupleStream:$res);
-  let regions = (region SizedRegion<1>:$pattern);
-  let assemblyFormat = [{  $rel custom<CustRegion>($pattern) attr-dict  }];
-  let extraClassDeclaration = [{
-    gengodb::compiler::dialect::gpm::PatternKind getPatternKind() { return gengodb::compiler::dialect::gpm::PatternKind::optional; }
-    lingodb::compiler::dialect::relalg::ColumnSet getBoundVariables() { return getUsedVariables(); }
-    lingodb::compiler::dialect::relalg::ColumnSet getCreatedVariables();
-    lingodb::compiler::dialect::relalg::ColumnSet getUsedVariables();
-    lingodb::compiler::dialect::relalg::ColumnSet getUsedColumns();
-    lingodb::compiler::dialect::relalg::ColumnSet getCreatedColumns();
-    lingodb::compiler::dialect::relalg::ColumnSet getAvailableColumns(lingodb::compiler::dialect::relalg::AvailabilityCache& cache);
-    bool canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column);
-  }];
-  let hasVerifier = 1;
-}
-
 def FuzzyGraphPatternOp : GPM_Op<"fuzzy_graph_pattern", [Pure,GPMOperator,GraphPatternOp,Operator,UnaryOperator]> {
   let summary = "fuzzy graph pattern";
   let arguments = (ins TupleStream:$rel, GPM_TNorm:$norm, OptionalAttr<ColumnDefAttr>:$truthDegr, OptionalAttr<F32Attr>:$threshold, OptionalAttr<GPM_Hedge>:$hedge);

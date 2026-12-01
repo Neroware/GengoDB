@@ -102,7 +102,7 @@ class LowerAlgebraPass : public mlir::PassWrapper<LowerAlgebraPass, mlir::Operat
       resolveBindingTypes();
       llvm::SmallVector<mlir::Operation*> algebraOps;
       getOperation()->walk<mlir::WalkOrder::PreOrder>([&](mlir::Operation* op) {
-         if (mlir::isa<gpm::BasicGraphPatternOp, gpm::JoinOp, gpm::LeftJoinOp, gpm::BagOp, gpm::FilterOp, gpm::ExtendOp, gpm::OptionalGraphPatternOp, gpm::FuzzyGraphPatternOp>(op)) {
+         if (mlir::isa<gpm::BasicGraphPatternOp, gpm::JoinOp, gpm::LeftJoinOp, gpm::BagOp, gpm::FilterOp, gpm::ExtendOp, gpm::FuzzyGraphPatternOp>(op)) {
             algebraOps.push_back(op);
             return mlir::isa<gpm::GraphPatternOp>(op) ? mlir::WalkResult::skip() : mlir::WalkResult::advance();
          }

@@ -5,16 +5,17 @@ module {
         %0 = gpm.relalg.named_graph column : @graphs::@ref({type = !gpm.graph_ref<"coffee", "file://resources/ttl/coffee/coffee.ttl#rdf">})
         //CHECK: %1 = gpm.basic_graph_pattern %0 (%arg0: !tuples.tuplestream){
         %1 = gpm.basic_graph_pattern %0 (%arg0 : !tuples.tuplestream){
-            //CHECK: %2 = gpm.relalg.triple_pattern %arg0 @graphs::@ref(id{"http://example.org/bob"}, ?{@vars::@what({type = !gpm.variable_binding})}, id{"http://example.org/coffee"})
+            //CHECK: %3 = gpm.relalg.triple_pattern %arg0 @graphs::@ref(id{"http://example.org/bob"}, ?{@vars::@what({type = !gpm.variable_binding})}, id{"http://example.org/coffee"})
             %2 = gpm.relalg.triple_pattern %arg0 @graphs::@ref(id{"http://example.org/bob"}, ?{@vars::@what({type = !gpm.variable_binding})}, id{"http://example.org/coffee"})
-            //CHECK: %3 = gpm.filter %2 (%arg1: !tuples.tuple){
-            %3 = gpm.filter %2 (%arg1: !tuples.tuple) {
-                //CHECK: %4 = db.constant(1 : i64) : i1
-                %4 = db.constant ( 1 ) : i1
-                //CHECK: tuples.return %4 : i1
-                tuples.return %4 : i1
-            }
-            tuples.return %3 : !tuples.tuplestream
+            //CHECK: tuples.return %3 : !tuples.tuplestream
+            tuples.return %2 : !tuples.tuplestream
+        }
+        //CHECK: %2 = gpm.filter %1 (%arg0: !tuples.tuple){
+        %3 = gpm.filter %1 (%arg1: !tuples.tuple) {
+            //CHECK: %3 = db.constant(1 : i64) : i1
+            %4 = db.constant ( 1 ) : i1
+            //CHECK: tuples.return %3 : i1
+            tuples.return %4 : i1
         }
         return
     }
