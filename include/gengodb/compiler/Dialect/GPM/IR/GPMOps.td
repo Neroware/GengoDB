@@ -162,6 +162,33 @@ def FuzzyGraphPatternOp : GPM_Op<"fuzzy_graph_pattern", [Pure,GPMOperator,GraphP
 // Non-relational basic graph pattern matching operations
 //===----------------------------------------------------------------------===//
 
+def JoinOp : GPM_Op<"join", [Pure,GPMOperator]> {
+  let summary = "join of two solution sequences";
+  let arguments = (ins TupleStream:$left, TupleStream:$right, ArrayAttr:$mapping);
+  let results = (outs TupleStream:$res);
+  let assemblyFormat = [{  $left `,` $right custom<CustAttrMapping>($mapping) attr-dict  }];
+  let extraClassDeclaration = [{
+    lingodb::compiler::dialect::relalg::ColumnSet getBoundVariables() { return getUsedVariables(); }
+    lingodb::compiler::dialect::relalg::ColumnSet getCreatedVariables();
+    lingodb::compiler::dialect::relalg::ColumnSet getUsedVariables();
+  }];
+  let hasVerifier = 1;
+}
+
+def LeftJoinOp : GPM_Op<"left_join", [Pure,GPMOperator]> {
+  let summary = "left join of two solution sequences";
+  let arguments = (ins TupleStream:$left, TupleStream:$right, ArrayAttr:$mapping);
+  let results = (outs TupleStream:$res);
+  let regions = (region AnyRegion:$predicate);
+  let assemblyFormat = [{  $left `,` $right custom<CustAttrMapping>($mapping) custom<OptCustRegion>($predicate) attr-dict  }];
+  let extraClassDeclaration = [{
+    lingodb::compiler::dialect::relalg::ColumnSet getBoundVariables() { return getUsedVariables(); }
+    lingodb::compiler::dialect::relalg::ColumnSet getCreatedVariables();
+    lingodb::compiler::dialect::relalg::ColumnSet getUsedVariables();
+  }];
+  let hasVerifier = 1;
+}
+
 def BagOp : GPM_Op<"bag", [Pure,GPMOperator]> {
   let summary = "graph pattern binding union bag";
   let arguments = (ins TupleStream:$left, TupleStream:$right, ArrayAttr:$mapping);

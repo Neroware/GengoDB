@@ -166,9 +166,107 @@ mlir::LogicalResult verifyUnionMapping(mlir::Operation* op, mlir::ArrayAttr mapp
     return mlir::success();
 }
 
+namespace {
+// Columns visible on a binary operator's input.
+std::optional<ColumnSet> availableOn(mlir::Value stream) {
+    auto* def = stream.getDefiningOp();
+    if (!def) return std::nullopt;
+    if (auto gpmOp = mlir::dyn_cast<gpm::GPMOperator>(def)) return gpmOp.getAvailableVariables();
+    if (auto relOp = mlir::dyn_cast<Operator>(def)) {
+        AvailabilityCache cache;
+        return relOp.getAvailableColumns(cache);
+    }
+    return std::nullopt;
+}
+} // namespace
+
+mlir::LogicalResult verifyJoinMapping(mlir::Operation* op, mlir::Value left, mlir::Value right, mlir::ArrayAttr mapping) {
+    auto leftColumns = availableOn(left);
+    auto rightColumns = availableOn(right);
+    for (mlir::Attribute attr : mapping) {
+        auto colDef = mlir::dyn_cast<ColumnDefAttr>(attr);
+        if (!colDef) {
+            return op->emitOpError("mapping entries must be column definitions");
+        }
+        auto fromExisting = mlir::dyn_cast_or_null<mlir::ArrayAttr>(colDef.getFromExisting());
+        if (!fromExisting || fromExisting.size() != 2) {
+            return op->emitOpError("every mapping entry must be defined from exactly two (left, right) sources");
+        }
+        auto leftRef = mlir::dyn_cast<ColumnRefAttr>(fromExisting[0]);
+        auto rightRef = mlir::dyn_cast<ColumnRefAttr>(fromExisting[1]);
+        if (!leftRef || !rightRef) {
+            return op->emitOpError("a join mapping entry must reference a column of both sides (shared variables only)");
+        }
+        if (leftColumns && !leftColumns->contains(&leftRef.getColumn())) {
+            return op->emitOpError("mapping entry ") << colDef.getName() << " references a left column that is not available from the left input";
+        }
+        if (rightColumns && !rightColumns->contains(&rightRef.getColumn())) {
+            return op->emitOpError("mapping entry ") << colDef.getName() << " references a right column that is not available from the right input";
+        }
+    }
+    return mlir::success();
+}
+
+mlir::LogicalResult verifyJoinPredicate(mlir::Operation* op, mlir::Region& predicate) {
+    if (predicate.empty()) return mlir::success();
+    if (!predicate.hasOneBlock()) {
+        return op->emitOpError("predicate region must have exactly one block");
+    }
+    auto& block = predicate.front();
+    if (block.getNumArguments() != 1 || !mlir::isa<TupleType>(block.getArgument(0).getType())) {
+        return op->emitOpError("predicate region must take exactly one !tuples.tuple argument");
+    }
+    auto returnOp = mlir::dyn_cast_or_null<ReturnOp>(block.empty() ? nullptr : &block.back());
+    if (!returnOp || returnOp.getNumOperands() != 1) {
+        return op->emitOpError("predicate region must end with a tuples.return of one value");
+    }
+    mlir::Type type = returnOp.getOperand(0).getType();
+    if (auto nullable = mlir::dyn_cast<lingodb::compiler::dialect::db::NullableType>(type)) type = nullable.getType();
+    if (!type.isInteger(1)) {
+        return op->emitOpError("predicate region must return i1 or !db.nullable<i1>");
+    }
+    return mlir::success();
+}
+
+ColumnSet getJoinMappingCreated(mlir::ArrayAttr mapping) {
+    ColumnSet res;
+    for (auto attr : mapping) {
+        res.insert(mlir::cast<ColumnDefAttr>(attr).getColumnPtr().get());
+    }
+    return res;
+}
+ColumnSet getJoinMappingUsed(mlir::ArrayAttr mapping) {
+    ColumnSet used;
+    for (auto attr : mapping) {
+        auto fromExisting = mlir::dyn_cast_or_null<mlir::ArrayAttr>(mlir::cast<ColumnDefAttr>(attr).getFromExisting());
+        if (!fromExisting) continue;
+        for (auto side : fromExisting) {
+            if (auto ref = mlir::dyn_cast<ColumnRefAttr>(side)) used.insert(ref.getColumnPtr().get());
+        }
+    }
+    return used;
+}
+
 } // namespace gengodb::compiler::dialect::gpm::detail
 
 namespace gengodb::compiler::dialect {
+
+lingodb::compiler::dialect::relalg::ColumnSet gpm::JoinOp::getCreatedVariables() {
+    return gpm::detail::getJoinMappingCreated(getMapping());
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::JoinOp::getUsedVariables() {
+    return gpm::detail::getJoinMappingUsed(getMapping());
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::LeftJoinOp::getCreatedVariables() {
+    return gpm::detail::getJoinMappingCreated(getMapping());
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::LeftJoinOp::getUsedVariables() {
+    auto used = gpm::detail::getJoinMappingUsed(getMapping());
+    getPredicate().walk([&](tuples::GetColumnOp getCol) {
+        used.insert(&getCol.getAttr().getColumn());
+    });
+    return used;
+}
 
 lingodb::compiler::dialect::relalg::ColumnSet gpm::BasicGraphPatternOp::getCreatedVariables() {
     return gpm::detail::getPatternCreatedVariables(getPattern());
