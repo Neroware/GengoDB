@@ -10,6 +10,10 @@ add_library(MLIRSPARQLFrontend
         driver.cpp
         _ast_printer.cpp
         frontend_error.cpp
+        bound_algebra.cpp
+        sparql_context.cpp
+        sparql_analyzer.cpp
+        sparql_mlir_translator.cpp
 
         ${BISON_sparql_parser_OUTPUTS}
         ${FLEX_sparql_lexer_OUTPUTS}
