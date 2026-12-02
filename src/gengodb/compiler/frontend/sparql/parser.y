@@ -135,7 +135,7 @@
 
 %token <std::string> A SELECT WHERE PREFIX BASE DISTINCT REDUCED AS FROM NAMED DESCRIBE
 %token <std::string> OPTIONAL UNION GRAPH FILTER BIND
-%token <std::string> TRUTH OF HEDGE VERY EXTREMELY MORE_OR_LESS NOT
+%token <std::string> TRUTH OF HEDGE VERY EXTREMELY MORE_OR_LESS NOT FUZZY_NORM
 %token <std::string> GROUP BY HAVING ORDER ASC DESC LIMIT OFFSET
 %token <std::string> TRUE FALSE
 %token <std::string> COUNT SUM MIN MAX AVG SAMPLE GROUP_CONCAT SEPARATOR
@@ -167,6 +167,8 @@
 %type <std::shared_ptr<ast::GraphPattern>> graph_pattern_not_triples group_or_union_graph_pattern optional_graph_pattern graph_graph_pattern truth_graph_pattern filter bind
 %type <std::shared_ptr<ast::Term>> truth_target
 %type <std::shared_ptr<ast::Hedge>> hedge_opt
+%type <std::pair<std::shared_ptr<ast::GroupGraphPattern>, std::shared_ptr<ast::Term>>> truth_group truth_group_sub_with_norm
+%type <std::shared_ptr<ast::Term>> fuzzy_norm
 %type <std::vector<std::shared_ptr<ast::GroupGraphPattern>>> union_branch_list
 %type <std::vector<std::shared_ptr<ast::TriplePattern>>> triples_same_subject_path property_list_path_not_empty
 %type <std::shared_ptr<ast::PropertyPath>> verb_path_or_simple path path_alternative path_sequence path_elt_or_inverse path_elt path_primary
@@ -681,11 +683,11 @@ graph_graph_pattern:
     ;
 
 // Fuzzy extension (not part of SPARQL 1.1):
-// [T1] TruthGraphPattern ::= 'TRUTH' TruthTarget 'OF' Hedge? GroupGraphPattern
+// [T1] TruthGraphPattern ::= 'TRUTH' TruthTarget 'OF' Hedge? TruthGroup
 truth_graph_pattern:
-    TRUTH truth_target OF hedge_opt group_graph_pattern
+    TRUTH truth_target OF hedge_opt truth_group
     {
-        $$ = mkNode<ast::TruthGraphPattern>(@$, std::move($2), std::move($4), std::move($5));
+        $$ = mkNode<ast::TruthGraphPattern>(@$, std::move($2), std::move($4), std::move($5.second), std::move($5.first));
     }
     ;
 
@@ -726,6 +728,44 @@ hedge_opt:
     | HEDGE LP iri RP
     {
         $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::CUSTOM, std::move($3));
+    }
+    ;
+
+// [T4] TruthGroup ::= '{' GroupGraphPatternSub ( FuzzyNorm '.'? TriplesBlock? ( GraphPatternNotTriples '.'? TriplesBlock? )* )? '}'
+// FuzzyNorm may appear anywhere directly inside the block, at most once.
+truth_group:
+    LBRACE group_graph_pattern_sub RBRACE
+    {
+        $$.first = std::move($2);
+        $$.first->loc = @$;
+    }
+    | LBRACE truth_group_sub_with_norm RBRACE
+    {
+        $$ = std::move($2);
+        $$.first->loc = @$;
+    }
+    ;
+
+truth_group_sub_with_norm:
+    group_graph_pattern_sub fuzzy_norm dot_opt triples_block_opt
+    {
+        $$.first = std::move($1);
+        $$.second = std::move($2);
+        if ($4) $$.first->elements.push_back(std::move($4));
+    }
+    | truth_group_sub_with_norm graph_pattern_not_triples dot_opt triples_block_opt
+    {
+        $$ = std::move($1);
+        $$.first->elements.push_back(std::move($2));
+        if ($4) $$.first->elements.push_back(std::move($4));
+    }
+    ;
+
+// [T5] FuzzyNorm ::= 'FUZZY_NORM' iri
+fuzzy_norm:
+    FUZZY_NORM iri
+    {
+        $$ = std::move($2);
     }
     ;
 

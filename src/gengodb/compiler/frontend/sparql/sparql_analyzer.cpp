@@ -135,6 +135,7 @@ class Canonicalizer {
                 auto& truth = static_cast<ast::TruthGraphPattern&>(p);
                 term(truth.target);
                 if (truth.hedge) term(truth.hedge->iri);
+                term(truth.norm);
                 group(*truth.pattern);
                 return;
             }

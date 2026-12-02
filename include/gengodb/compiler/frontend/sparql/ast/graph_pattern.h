@@ -109,10 +109,11 @@ class Hedge : public AstNode {
 class TruthGraphPattern : public GraphPattern {
    public:
    static constexpr GraphPatternType cType = GraphPatternType::TRUTH;
-   TruthGraphPattern(std::shared_ptr<Term> target, std::shared_ptr<Hedge> hedge, std::shared_ptr<GroupGraphPattern> pattern) : GraphPattern(cType), target(std::move(target)), hedge(std::move(hedge)), pattern(std::move(pattern)) {}
+   TruthGraphPattern(std::shared_ptr<Term> target, std::shared_ptr<Hedge> hedge, std::shared_ptr<Term> norm, std::shared_ptr<GroupGraphPattern> pattern) : GraphPattern(cType), target(std::move(target)), hedge(std::move(hedge)), norm(std::move(norm)), pattern(std::move(pattern)) {}
 
    std::shared_ptr<Term> target;
    std::shared_ptr<Hedge> hedge;
+   std::shared_ptr<Term> norm;
    std::shared_ptr<GroupGraphPattern> pattern;
 };
 

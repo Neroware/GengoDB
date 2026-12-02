@@ -21,6 +21,7 @@ enum class AlgebraType : uint8_t {
     FILTER,
     EXTEND,
     UNIT,
+    FUZZY_BGP,
     // solution modifiers
     GROUP,
     ORDER_BY,
@@ -71,6 +72,20 @@ class BgpNode : public Node {
     std::string graphIri;
     std::string scope;
     std::vector<BoundTriple> triples;
+};
+
+class FuzzyBgpNode : public Node {
+    public:
+    static constexpr AlgebraType cType = AlgebraType::FUZZY_BGP;
+    FuzzyBgpNode() : Node(cType) {}
+
+    std::string graphIri;
+    std::string scope;
+    std::vector<BoundTriple> triples;
+    std::string tNormIri;
+    std::optional<std::string> hedgeIri;
+    std::optional<VarRef> truth;
+    std::optional<float> threshold;
 };
 
 struct MappingEntry {
