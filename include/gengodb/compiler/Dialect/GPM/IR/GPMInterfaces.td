@@ -44,7 +44,7 @@ InterfaceMethod<
     "mlir::Region&", "getPattern",(ins )
 >,
 InterfaceMethod<
-    "which graph pattern construct this operator represents (SPARQL BGP / OPTIONAL / MINUS)",
+    "which graph pattern construct this operator represents (SPARQL BGP / FuzzySPARQL TRUTH OF)",
     "gengodb::compiler::dialect::gpm::PatternKind", "getPatternKind",(ins )
 >,
 InterfaceMethod<

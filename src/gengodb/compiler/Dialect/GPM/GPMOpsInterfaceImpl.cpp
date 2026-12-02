@@ -100,7 +100,6 @@ llvm::SmallVector<std::tuple<mlir::Attribute, mlir::Attribute, mlir::Attribute>,
 inline bool isAllowedGraphPatternBodyOp(const mlir::Operation& nested) {
     return mlir::isa<gengodb::compiler::dialect::gpm::TriplePatternOp,
         gengodb::compiler::dialect::gpm::BasicGraphPatternOp,
-        gengodb::compiler::dialect::gpm::OptionalGraphPatternOp,
         gengodb::compiler::dialect::gpm::FuzzyGraphPatternOp,
         gengodb::compiler::dialect::gpm::BagOp,
         gengodb::compiler::dialect::gpm::FilterOp,
@@ -126,6 +125,16 @@ ColumnSet getPatternCreatedVariables(mlir::Region& pattern) {
         }
     });
     return res;
+}
+
+mlir::LogicalResult verifyBasicGraphPatternBody(mlir::Operation* op) {
+    auto patternOp = mlir::cast<gpm::GraphPatternOp>(op);
+    for (auto& nested : patternOp.getPattern().getOps()) {
+        if (!mlir::isa<gpm::TriplePatternOp, gpm::PathOp, tuples::ReturnOp>(nested)) {
+            return op->emitOpError("a basic graph pattern must only contain triple patterns and paths; combine patterns with the binary GPM operators (gpm.join, gpm.left_join, gpm.bag) instead of nesting them");
+        }
+    }
+    return mlir::success();
 }
 
 mlir::LogicalResult verifyGraphPatternBody(mlir::Operation* op) {
@@ -166,9 +175,107 @@ mlir::LogicalResult verifyUnionMapping(mlir::Operation* op, mlir::ArrayAttr mapp
     return mlir::success();
 }
 
+namespace {
+// Columns visible on a binary operator's input.
+std::optional<ColumnSet> availableOn(mlir::Value stream) {
+    auto* def = stream.getDefiningOp();
+    if (!def) return std::nullopt;
+    if (auto gpmOp = mlir::dyn_cast<gpm::GPMOperator>(def)) return gpmOp.getAvailableVariables();
+    if (auto relOp = mlir::dyn_cast<Operator>(def)) {
+        AvailabilityCache cache;
+        return relOp.getAvailableColumns(cache);
+    }
+    return std::nullopt;
+}
+} // namespace
+
+mlir::LogicalResult verifyJoinMapping(mlir::Operation* op, mlir::Value left, mlir::Value right, mlir::ArrayAttr mapping) {
+    auto leftColumns = availableOn(left);
+    auto rightColumns = availableOn(right);
+    for (mlir::Attribute attr : mapping) {
+        auto colDef = mlir::dyn_cast<ColumnDefAttr>(attr);
+        if (!colDef) {
+            return op->emitOpError("mapping entries must be column definitions");
+        }
+        auto fromExisting = mlir::dyn_cast_or_null<mlir::ArrayAttr>(colDef.getFromExisting());
+        if (!fromExisting || fromExisting.size() != 2) {
+            return op->emitOpError("every mapping entry must be defined from exactly two (left, right) sources");
+        }
+        auto leftRef = mlir::dyn_cast<ColumnRefAttr>(fromExisting[0]);
+        auto rightRef = mlir::dyn_cast<ColumnRefAttr>(fromExisting[1]);
+        if (!leftRef || !rightRef) {
+            return op->emitOpError("a join mapping entry must reference a column of both sides (shared variables only)");
+        }
+        if (leftColumns && !leftColumns->contains(&leftRef.getColumn())) {
+            return op->emitOpError("mapping entry ") << colDef.getName() << " references a left column that is not available from the left input";
+        }
+        if (rightColumns && !rightColumns->contains(&rightRef.getColumn())) {
+            return op->emitOpError("mapping entry ") << colDef.getName() << " references a right column that is not available from the right input";
+        }
+    }
+    return mlir::success();
+}
+
+mlir::LogicalResult verifyJoinPredicate(mlir::Operation* op, mlir::Region& predicate) {
+    if (predicate.empty()) return mlir::success();
+    if (!predicate.hasOneBlock()) {
+        return op->emitOpError("predicate region must have exactly one block");
+    }
+    auto& block = predicate.front();
+    if (block.getNumArguments() != 1 || !mlir::isa<TupleType>(block.getArgument(0).getType())) {
+        return op->emitOpError("predicate region must take exactly one !tuples.tuple argument");
+    }
+    auto returnOp = mlir::dyn_cast_or_null<ReturnOp>(block.empty() ? nullptr : &block.back());
+    if (!returnOp || returnOp.getNumOperands() != 1) {
+        return op->emitOpError("predicate region must end with a tuples.return of one value");
+    }
+    mlir::Type type = returnOp.getOperand(0).getType();
+    if (auto nullable = mlir::dyn_cast<lingodb::compiler::dialect::db::NullableType>(type)) type = nullable.getType();
+    if (!type.isInteger(1)) {
+        return op->emitOpError("predicate region must return i1 or !db.nullable<i1>");
+    }
+    return mlir::success();
+}
+
+ColumnSet getJoinMappingCreated(mlir::ArrayAttr mapping) {
+    ColumnSet res;
+    for (auto attr : mapping) {
+        res.insert(mlir::cast<ColumnDefAttr>(attr).getColumnPtr().get());
+    }
+    return res;
+}
+ColumnSet getJoinMappingUsed(mlir::ArrayAttr mapping) {
+    ColumnSet used;
+    for (auto attr : mapping) {
+        auto fromExisting = mlir::dyn_cast_or_null<mlir::ArrayAttr>(mlir::cast<ColumnDefAttr>(attr).getFromExisting());
+        if (!fromExisting) continue;
+        for (auto side : fromExisting) {
+            if (auto ref = mlir::dyn_cast<ColumnRefAttr>(side)) used.insert(ref.getColumnPtr().get());
+        }
+    }
+    return used;
+}
+
 } // namespace gengodb::compiler::dialect::gpm::detail
 
 namespace gengodb::compiler::dialect {
+
+lingodb::compiler::dialect::relalg::ColumnSet gpm::JoinOp::getCreatedVariables() {
+    return gpm::detail::getJoinMappingCreated(getMapping());
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::JoinOp::getUsedVariables() {
+    return gpm::detail::getJoinMappingUsed(getMapping());
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::LeftJoinOp::getCreatedVariables() {
+    return gpm::detail::getJoinMappingCreated(getMapping());
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::LeftJoinOp::getUsedVariables() {
+    auto used = gpm::detail::getJoinMappingUsed(getMapping());
+    getPredicate().walk([&](tuples::GetColumnOp getCol) {
+        used.insert(&getCol.getAttr().getColumn());
+    });
+    return used;
+}
 
 lingodb::compiler::dialect::relalg::ColumnSet gpm::BasicGraphPatternOp::getCreatedVariables() {
     return gpm::detail::getPatternCreatedVariables(getPattern());
@@ -382,38 +489,6 @@ lingodb::compiler::dialect::relalg::ColumnSet gpm::BasicGraphPatternOp::getAvail
     return available;
 }
 bool gpm::BasicGraphPatternOp::canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column) {
-    return lingodb::compiler::dialect::relalg::detail::canColumnReach(getOperation(), source, target, column);
-}
-
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getCreatedVariables() {
-    return gpm::detail::getPatternCreatedVariables(getPattern());
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getUsedVariables() {
-    lingodb::compiler::dialect::relalg::ColumnSet res;
-    getPattern().walk([&](mlir::Operation* leaf){
-        if (mlir::isa<TriplePatternOp, PathOp>(leaf)) res.insert(mlir::cast<GPMOperator>(leaf).getUsedVariables());
-    });
-    return res;
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getCreatedColumns() {
-    return getCreatedVariables();
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getUsedColumns() {
-    lingodb::compiler::dialect::relalg::ColumnSet used;
-    getPattern().walk([&](mlir::Operation* leaf){
-        if (mlir::isa<TriplePatternOp, PathOp>(leaf)) used.insert(mlir::cast<GPMOperator>(leaf).getBoundVariables());
-    });
-    return used;
-}
-lingodb::compiler::dialect::relalg::ColumnSet gpm::OptionalGraphPatternOp::getAvailableColumns(lingodb::compiler::dialect::relalg::AvailabilityCache& cache) {
-    lingodb::compiler::dialect::relalg::ColumnSet available;
-    if (auto child = mlir::dyn_cast_or_null<Operator>(getRel().getDefiningOp())) {
-        available.insert(cache.getAvailableColumnsFor(child));
-    }
-    available.insert(getCreatedColumns());
-    return available;
-}
-bool gpm::OptionalGraphPatternOp::canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column) {
     return lingodb::compiler::dialect::relalg::detail::canColumnReach(getOperation(), source, target, column);
 }
 

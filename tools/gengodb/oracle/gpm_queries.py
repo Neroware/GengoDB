@@ -11,9 +11,8 @@ EX = "PREFIX ex: <http://example.org/>\n"
 QUERIES = {
 "bgp/all.mlir": EX + "SELECT ?s ?p ?o WHERE { ?s ?p ?o }",
 
-# gpm1 is built on gpm0's output stream and reuses @vars::@what -- a
-# self-join requiring a second (who2) satisfying the same conditions for
-# the same "what".
+# Two BGPs combined by gpm.join on the shared ?what -- a self-join requiring
+# a second (who2) satisfying the same conditions for the same "what".
 "bgp/bgp.mlir": EX + """
 SELECT ?who ?what WHERE {
   ?who ex:drinks ?what . ?who ex:eats ex:sushi .
@@ -170,7 +169,7 @@ SELECT ?who ?what ?age ?who2 ?what2 WHERE {
 }""",
 
 # The same binding compatible inner join (?cup can be unbound on the left), forced to each
-# join implementation (hash / nested / graphindex) in the snippet's already unnested IR.
+# join implementation (hash / nested / graphindex) in the snippet's already lowered IR.
 **{f"optional/optional_then_join_{impl}.mlir": EX + """
 SELECT ?person ?food ?cup ?who WHERE {
   ?person ex:eats ?food .

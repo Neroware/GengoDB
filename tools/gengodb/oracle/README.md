@@ -34,8 +34,8 @@ concatenating very large groups.)
 
 ### DESCRIBE
 
-`run-sparql` implements `DESCRIBE` as a frontend rewrite (`Parser::parseDescribe` in
-`include/gengodb/compiler/frontend/SparqlMLIRTranslator.h`) to
+`run-sparql` implements `DESCRIBE` as a frontend rewrite (`translateDescribe` in
+`src/gengodb/compiler/frontend/sparql/sparql_analyzer.cpp`) to
 `SELECT DISTINCT ?subject ?predicate ?object`, returning only **rule 1** of the Concise
 Bounded Description: the outgoing triples of each described resource, read from the default
 graph. No blank node closure (rule 2) and no reifications (rule 3), since both need recursion.

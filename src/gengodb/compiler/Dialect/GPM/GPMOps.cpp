@@ -282,6 +282,26 @@ void printCustRegion(OpAsmPrinter& p, Operation* op, Region& r) {
     p << ")";
     p.printRegion(r, false, true);
 }
+ParseResult parseOptCustRegion(OpAsmParser& parser, Region& result) {
+    OpAsmParser::Argument argument;
+    SmallVector<OpAsmParser::Argument, 1> regionArgs;
+    if (parser.parseOptionalLParen()) {
+        return success();
+    }
+    if (parser.parseOptionalRParen()) {
+        Type argType;
+        if (parser.parseArgument(argument) || parser.parseColonType(argType) || parser.parseRParen()) {
+            return failure();
+        }
+        argument.type = argType;
+        regionArgs.push_back(argument);
+    }
+    return parser.parseRegion(result, regionArgs);
+}
+void printOptCustRegion(OpAsmPrinter& p, Operation* op, Region& r) {
+    if (r.empty()) return;
+    printCustRegion(p, op, r);
+}
 } // namespace
 
 ::mlir::LogicalResult gpm::TriplePatternOp::verify() {
@@ -351,10 +371,7 @@ mlir::LogicalResult verifyExpansionTerms(mlir::Operation* op, mlir::Attribute an
     return mlir::success();
 }
 ::mlir::LogicalResult gpm::BasicGraphPatternOp::verify() {
-    return gpm::detail::verifyGraphPatternBody(getOperation());
-}
-::mlir::LogicalResult gpm::OptionalGraphPatternOp::verify() {
-    return gpm::detail::verifyGraphPatternBody(getOperation());
+    return gpm::detail::verifyBasicGraphPatternBody(getOperation());
 }
 ::mlir::LogicalResult gpm::FuzzyGraphPatternOp::verify() {
     if (getTruthDegrAttr() && getThreshold().has_value()) {
@@ -367,6 +384,15 @@ mlir::LogicalResult verifyExpansionTerms(mlir::Operation* op, mlir::Attribute an
 }
 ::mlir::LogicalResult gpm::BagOp::verify() {
     return gpm::detail::verifyUnionMapping(getOperation(), getMapping());
+}
+::mlir::LogicalResult gpm::JoinOp::verify() {
+    return gpm::detail::verifyJoinMapping(getOperation(), getLeft(), getRight(), getMapping());
+}
+::mlir::LogicalResult gpm::LeftJoinOp::verify() {
+    if (failed(gpm::detail::verifyJoinMapping(getOperation(), getLeft(), getRight(), getMapping()))) {
+        return mlir::failure();
+    }
+    return gpm::detail::verifyJoinPredicate(getOperation(), getPredicate());
 }
 
 #define GET_OP_CLASSES

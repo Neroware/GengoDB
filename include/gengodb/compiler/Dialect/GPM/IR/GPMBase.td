@@ -44,12 +44,10 @@ def GPM_TermType : I64EnumAttr<"TermType", "term type",
 }
 
 def GPM_PatternKind_BASIC    : I64EnumAttrCase<"basic", 0>;
-def GPM_PatternKind_OPTIONAL : I64EnumAttrCase<"optional", 1>;
-def GPM_PatternKind_MINUS    : I64EnumAttrCase<"minus", 2>;
-def GPM_PatternKind_FUZZY    : I64EnumAttrCase<"fuzzy", 3>;
+def GPM_PatternKind_FUZZY    : I64EnumAttrCase<"fuzzy", 1>;
 
-def GPM_PatternKind : I64EnumAttr<"PatternKind", "graph pattern construct (SPARQL BGP / OPTIONAL / MINUS / FuzzySPARQL TRUTH OF)",
-        [GPM_PatternKind_BASIC,GPM_PatternKind_OPTIONAL,GPM_PatternKind_MINUS,GPM_PatternKind_FUZZY]> {
+def GPM_PatternKind : I64EnumAttr<"PatternKind", "graph pattern construct (SPARQL BGP / FuzzySPARQL TRUTH OF)",
+        [GPM_PatternKind_BASIC,GPM_PatternKind_FUZZY]> {
     let cppNamespace = "::gengodb::compiler::dialect::gpm";
 }
 
