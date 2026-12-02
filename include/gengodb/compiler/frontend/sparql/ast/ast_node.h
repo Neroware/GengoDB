@@ -17,6 +17,7 @@ enum class NodeType : uint8_t {
    GROUP_CONDITION,
    ORDER_CONDITION,
    GRAPH_PATTERN,
+   HEDGE,
    TRIPLE_PATTERN,
    PROPERTY_PATH,
    TERM,

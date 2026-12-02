@@ -301,6 +301,13 @@ UNION                   { MAKE_KEYWORD(UNION); }
 GRAPH                   { MAKE_KEYWORD(GRAPH); }
 FILTER                  { MAKE_KEYWORD(FILTER); }
 BIND                    { MAKE_KEYWORD(BIND); }
+TRUTH                   { MAKE_KEYWORD(TRUTH); }
+OF                      { MAKE_KEYWORD(OF); }
+HEDGE                   { MAKE_KEYWORD(HEDGE); }
+VERY                    { MAKE_KEYWORD(VERY); }
+EXTREMELY               { MAKE_KEYWORD(EXTREMELY); }
+MORE_OR_LESS            { MAKE_KEYWORD(MORE_OR_LESS); }
+NOT                     { MAKE_KEYWORD(NOT); }
 GROUP                   { MAKE_KEYWORD(GROUP); }
 BY                      { MAKE_KEYWORD(BY); }
 HAVING                  { MAKE_KEYWORD(HAVING); }

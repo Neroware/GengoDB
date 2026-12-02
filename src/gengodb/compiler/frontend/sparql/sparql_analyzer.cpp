@@ -131,6 +131,13 @@ class Canonicalizer {
                 group(*graph.pattern);
                 return;
             }
+            case ast::GraphPatternType::TRUTH: {
+                auto& truth = static_cast<ast::TruthGraphPattern&>(p);
+                term(truth.target);
+                if (truth.hedge) term(truth.hedge->iri);
+                group(*truth.pattern);
+                return;
+            }
             case ast::GraphPatternType::FILTER: expression(static_cast<ast::FilterPattern&>(p).constraint); return;
             case ast::GraphPatternType::BIND: {
                 auto& bind = static_cast<ast::BindPattern&>(p);
@@ -636,6 +643,8 @@ class AlgebraBuilder {
                 result.node = join(result.node, finish(translateGroup(*g.pattern, static_cast<const ast::Iri&>(*g.graph).iri)));
                 break;
                 }
+                case ast::GraphPatternType::TRUTH:
+                throw SparqlUnsupportedError("TRUTH OF is not yet supported", element->loc);
                 case ast::GraphPatternType::BIND: {
                 const auto& b = static_cast<const ast::BindPattern&>(*element);
                 result.node = extend(result.node, b.variable->name, *b.expression, b.loc);

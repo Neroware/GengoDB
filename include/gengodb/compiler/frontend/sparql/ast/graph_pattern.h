@@ -29,6 +29,7 @@ enum class GraphPatternType : uint8_t {
    MINUS,
    UNION,
    GRAPH,
+   TRUTH,
    FILTER,
    BIND,
 };
@@ -85,8 +86,33 @@ class GraphGraphPattern : public GraphPattern {
    static constexpr GraphPatternType cType = GraphPatternType::GRAPH;
    GraphGraphPattern(std::shared_ptr<Term> graph, std::shared_ptr<GroupGraphPattern> pattern) : GraphPattern(cType), graph(std::move(graph)), pattern(std::move(pattern)) {}
 
-   //! Variable, Iri or PrefixedName
    std::shared_ptr<Term> graph;
+   std::shared_ptr<GroupGraphPattern> pattern;
+};
+
+enum class HedgeType : uint8_t {
+   VERY,
+   EXTREMELY,
+   MORE_OR_LESS,
+   NOT,
+   CUSTOM,
+};
+
+class Hedge : public AstNode {
+   public:
+   Hedge(HedgeType hedgeType, std::shared_ptr<Term> iri) : AstNode(NodeType::HEDGE), hedgeType(hedgeType), iri(std::move(iri)) {}
+
+   HedgeType hedgeType;
+   std::shared_ptr<Term> iri;
+};
+
+class TruthGraphPattern : public GraphPattern {
+   public:
+   static constexpr GraphPatternType cType = GraphPatternType::TRUTH;
+   TruthGraphPattern(std::shared_ptr<Term> target, std::shared_ptr<Hedge> hedge, std::shared_ptr<GroupGraphPattern> pattern) : GraphPattern(cType), target(std::move(target)), hedge(std::move(hedge)), pattern(std::move(pattern)) {}
+
+   std::shared_ptr<Term> target;
+   std::shared_ptr<Hedge> hedge;
    std::shared_ptr<GroupGraphPattern> pattern;
 };
 
