@@ -71,7 +71,7 @@ class DefaultQueryOptimizer : public QueryOptimizer {
       mlir::PassManager pm(moduleOp.getContext());
       pm.enableVerifier(verify);
       addLingoDBInstrumentation(pm, getSerializationState());
-      pm.addPass(gpm::createLowerAlgebraPass());
+      pm.addPass(gpm::createUnnestGraphPatternsPass());
       relalg::createQueryOptPipeline(pm, catalog);
       if (mlir::failed(pm.run(moduleOp))) {
          error.emit() << " Query Optimization failed";

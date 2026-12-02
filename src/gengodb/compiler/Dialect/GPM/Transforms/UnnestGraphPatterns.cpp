@@ -1,4 +1,4 @@
-// gpm-lower-algebra: lowers the SPARQL algebra emitted by the algebra-based SPARQL frontend
+// gpm-unnest-patterns: lowers the SPARQL algebra emitted by the algebra-based SPARQL frontend
 // (sparql_mlir_translator.cpp) to relational algebra.
 #include "gengodb/compiler/Dialect/GPM/Transforms/Passes.h"
 
@@ -87,12 +87,12 @@ void collectSubtreeOps(mlir::Value v, llvm::SmallPtrSetImpl<mlir::Operation*>& o
    }
 }
 
-class LowerAlgebraPass : public mlir::PassWrapper<LowerAlgebraPass, mlir::OperationPass<mlir::ModuleOp>> {
-   virtual llvm::StringRef getArgument() const override { return "gpm-lower-algebra"; }
+class UnnestGraphPatternsPass : public mlir::PassWrapper<UnnestGraphPatternsPass, mlir::OperationPass<mlir::ModuleOp>> {
+   virtual llvm::StringRef getArgument() const override { return "gpm-unnest-patterns"; }
    virtual llvm::StringRef getDescription() const override { return "lower the GPM SPARQL algebra to relational algebra"; }
 
    public:
-   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(LowerAlgebraPass)
+   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(UnnestGraphPatternsPass)
 
    void getDependentDialects(mlir::DialectRegistry& registry) const override {
       registry.insert<mlir::arith::ArithDialect, mlir::scf::SCFDialect, db::DBDialect, variant::VariantDialect>();
@@ -489,4 +489,4 @@ class LowerAlgebraPass : public mlir::PassWrapper<LowerAlgebraPass, mlir::Operat
 
 } // namespace
 
-std::unique_ptr<mlir::Pass> gpm::createLowerAlgebraPass() { return std::make_unique<LowerAlgebraPass>(); }
+std::unique_ptr<mlir::Pass> gpm::createUnnestGraphPatternsPass() { return std::make_unique<UnnestGraphPatternsPass>(); }

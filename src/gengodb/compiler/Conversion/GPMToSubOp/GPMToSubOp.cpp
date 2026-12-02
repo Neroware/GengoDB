@@ -104,7 +104,7 @@ static LogicalResult normalized(gpm::TriplePatternOp tripleOp) {
       return varTerm && varTerm.getProducedBinding();
    });
    if (!normalized) {
-      return tripleOp.emitOpError("triple pattern is not normalized (expected only identifiers and column defs); run gpm-lower-algebra first");
+      return tripleOp.emitOpError("triple pattern is not normalized (expected only identifiers and column defs); run gpm-unnest-patterns first");
    }
    return success();
 }
@@ -334,10 +334,10 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
          }
          auto varTerm = mlir::cast<gpm::VariableTermAttr>(term);
          if (!varTerm.getProducedBinding())
-            return pathOp.emitOpError("path is not normalized, run --gpm-lower-algebra first");
+            return pathOp.emitOpError("path is not normalized, run --gpm-unnest-patterns first");
          terms[i].column = &varTerm.getProducedBinding().getColumn();
          if (!mlir::isa<variant::VariantType>(terms[i].column->type))
-            return pathOp.emitOpError("path end columns must be variants, run --gpm-lower-algebra first");
+            return pathOp.emitOpError("path end columns must be variants, run --gpm-unnest-patterns first");
       }
       auto graphIt = graphs.find(pathOp.getGraphRef().getName());
       if (graphIt == graphs.end())
@@ -464,7 +464,7 @@ static LogicalResult verifyResolvedColumnTypes(ModuleOp module) {
       mlir::WalkResult status = mlir::WalkResult::advance();
       op->getAttrDictionary().walk([&](tuples::ColumnDefAttr def) {
          if (status.wasInterrupted() || !isPlaceholder(def.getColumn().type)) return;
-         op->emitOpError() << "column " << def.getName() << " still has type !gpm.variable_binding; run gpm-lower-algebra first";
+         op->emitOpError() << "column " << def.getName() << " still has type !gpm.variable_binding; run gpm-unnest-patterns first";
          status = mlir::WalkResult::interrupt();
       });
       if (status.wasInterrupted()) return status;
