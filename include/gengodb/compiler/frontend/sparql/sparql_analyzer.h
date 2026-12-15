@@ -13,6 +13,9 @@
 
 namespace gengodb::sparql {
 
+// Short, MLIR-identifier-safe catalog alias of a graph IRI (file://.../coffee.ttl#rdf -> coffee).
+std::string uriAlias(const std::string& uri);
+
 /**
  * Binds a canonical query (see SparqlCanonicalizer) to columns (the counterpart of LingoDB's SQLQueryAnalyzer):
  *

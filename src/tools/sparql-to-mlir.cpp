@@ -9,8 +9,6 @@
 #include <sstream>
 #include <string>
 
-constexpr const char* DEFAULT_GRAPH = "gengodb://sparql/settings/defaultGraph#rdf";
-
 int main(int argc, char** argv) {
    if (argc == 2 && std::string(argv[1]) == "--features") {
       printFeatures();
@@ -28,7 +26,7 @@ int main(int argc, char** argv) {
    std::stringstream buf;
    buf << istream.rdbuf();
    try {
-      gengodb::sparql::translateSparqlToGpm(buf.str(), llvm::outs(), DEFAULT_GRAPH);
+      gengodb::sparql::translateSparqlToGpm(buf.str(), llvm::outs(), gengodb::sparql::kDefaultRdfGraph);
    } catch (const gengodb::sparql::SparqlFrontendError& e) {
       std::cerr << argv[1] << ":" << e.what() << std::endl;
       return 1;

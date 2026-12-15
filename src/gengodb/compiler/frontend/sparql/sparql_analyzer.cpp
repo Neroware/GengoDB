@@ -8,13 +8,7 @@
 #include <functional>
 
 namespace gengodb::sparql {
-namespace {
 
-template <class T>
-const T& as(const ast::GraphPattern& pattern) {
-    assert(pattern.patternType == T::cType);
-    return static_cast<const T&>(pattern);
-}
 // short catalog alias of a graph IRI (file://.../coffee.ttl#rdf -> coffee), as used by the catalog.
 std::string uriAlias(const std::string& uri) {
     std::string name = uri;
@@ -26,6 +20,14 @@ std::string uriAlias(const std::string& uri) {
     for (char c : name) result += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
     if (std::isdigit(static_cast<unsigned char>(result[0]))) result = "g_" + result;
     return result;
+}
+
+namespace {
+
+template <class T>
+const T& as(const ast::GraphPattern& pattern) {
+    assert(pattern.patternType == T::cType);
+    return static_cast<const T&>(pattern);
 }
 void forEachVariable(const ast::Expression& expression, const std::function<void(const std::string&)>& fn) {
     switch (expression.exprClass) {
