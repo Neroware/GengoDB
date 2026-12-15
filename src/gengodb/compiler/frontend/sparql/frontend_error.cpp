@@ -7,7 +7,7 @@ std::string render(const std::string& message, const location& loc) {
 }
 } // namespace
 
-SparqlSyntaxError::SparqlSyntaxError(const std::string& message, const location& loc)
+SparqlFrontendError::SparqlFrontendError(const std::string& message, const location& loc)
     : std::runtime_error(render(message, loc)), message(message), loc(loc) {}
 
 } // namespace gengodb::sparql
