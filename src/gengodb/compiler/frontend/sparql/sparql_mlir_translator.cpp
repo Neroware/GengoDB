@@ -1,0 +1,1 @@
+#include "gengodb/compiler/frontend/sparql/ast/bound/bound_pattern.h"

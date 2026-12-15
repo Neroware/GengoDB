@@ -12,6 +12,7 @@ add_library(MLIRSPARQLFrontend
         frontend_error.cpp
         term_resolver.cpp
         expression_translator.cpp
+        sparql_mlir_translator.cpp
 
         ${BISON_sparql_parser_OUTPUTS}
         ${FLEX_sparql_lexer_OUTPUTS}
