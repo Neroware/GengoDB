@@ -14,6 +14,8 @@ add_library(MLIRSPARQLFrontend
         expression_translator.cpp
         sparql_mlir_translator.cpp
         sparql_canonicalizer.cpp
+        sparql_analyzer.cpp
+        sparql_context.cpp
 
         ${BISON_sparql_parser_OUTPUTS}
         ${FLEX_sparql_lexer_OUTPUTS}

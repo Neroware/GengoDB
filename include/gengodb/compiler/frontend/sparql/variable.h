@@ -10,6 +10,8 @@
 #include <string>
 
 namespace gengodb::sparql {
+class VariableReference;
+using VariableMapping = std::map<std::string, std::shared_ptr<VariableReference>>;
 
 enum class VariableKind : uint8_t {
     BINDING,

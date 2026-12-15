@@ -15,8 +15,6 @@
 
 namespace gengodb::sparql::ast {
 
-using VariableMapping = std::map<std::string, std::shared_ptr<VariableReference>>;
-
 // named graph source
 struct GraphReference {
     std::string iri;
