@@ -13,6 +13,7 @@ add_library(MLIRSPARQLFrontend
         term_resolver.cpp
         expression_translator.cpp
         sparql_mlir_translator.cpp
+        sparql_canonicalizer.cpp
 
         ${BISON_sparql_parser_OUTPUTS}
         ${FLEX_sparql_lexer_OUTPUTS}

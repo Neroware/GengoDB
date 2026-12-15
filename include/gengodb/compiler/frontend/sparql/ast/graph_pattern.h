@@ -20,6 +20,7 @@ class TriplePattern : public AstNode {
    std::shared_ptr<Term> predicate;
    std::shared_ptr<PropertyPath> path;
    std::shared_ptr<Term> object;
+   std::shared_ptr<Term> graph;
 };
 
 enum class GraphPatternType : uint8_t {
