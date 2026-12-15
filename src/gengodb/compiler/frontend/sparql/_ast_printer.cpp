@@ -234,7 +234,8 @@ std::string dump(const AstNode& node) {
       case NodeType::TRIPLE_PATTERN: {
          const auto& triple = static_cast<const TriplePattern&>(node);
          std::string predicate = triple.path ? dumpPath(*triple.path) : dumpTerm(*triple.predicate);
-         return "(triple " + dumpTerm(*triple.subject) + " " + predicate + " " + dumpTerm(*triple.object) + ")";
+         std::string graph = triple.graph ? " (in " + dumpTerm(*triple.graph) + ")" : "";
+         return "(triple " + dumpTerm(*triple.subject) + " " + predicate + " " + dumpTerm(*triple.object) + graph + ")";
       }
       case NodeType::PROPERTY_PATH: return dumpPath(static_cast<const PropertyPath&>(node));
       case NodeType::TERM: return dumpTerm(static_cast<const Term&>(node));
