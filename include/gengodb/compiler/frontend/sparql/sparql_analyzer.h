@@ -26,6 +26,14 @@ std::string uriAlias(const std::string& uri);
  * - FILTERs see the variables bound by their group, the FILTERs of an OPTIONAL group additionally those
  *   bound by the preceding elements of the enclosing group. BIND sees the preceding elements of its group.
  *   Variables that are not visible evaluate to the unbound term.
+ * - Aggregation (SPARQL 1.1 §18.2.4.1) happens if there is a GROUP BY, a HAVING or an aggregate in SELECT or
+ *   ORDER BY. Afterwards only the group keys and the aggregates are in scope: projecting another variable, or
+ *   using it in a SELECT expression, is an error (§11.4). Every aggregate is replaced by a reference to its
+ *   result column; structurally equal aggregates (and aggregate arguments) share one column.
+ * - HAVING sees the group keys and the aggregates, but not the SELECT expressions, which are evaluated after it
+ *   (a SELECT alias is unbound in HAVING, also if it names an aggregate).
+ * - SELECT expressions extend the solutions left to right, so a later one sees the earlier aliases; ORDER BY
+ *   sees all of them.
  *
  * Violations of static rules raise a SparqlSemanticError, unsupported constructs a SparqlUnsupportedError.
  */
@@ -54,12 +62,16 @@ class SparqlAnalyzer {
    std::shared_ptr<ast::GraphReference> graphOf(const ast::TriplePattern& triple);
    std::shared_ptr<ast::GraphReference> registerGraph(const std::string& iri);
    VariableMapping resolve(const ast::Expression& expression, const std::set<std::string>& visible, bool all);
-   std::shared_ptr<VariableReference> boundVariable(const std::string& name, const location& loc, const std::string& clause);
    void analyzeSolutionModifiers(const ast::SelectQuery& select, ast::BoundQuery& result);
+   std::shared_ptr<ast::BoundAggregation> analyzeGrouping(const ast::SolutionModifier& modifier, const location& loc, VariableMapping& visible);
+   std::shared_ptr<VariableReference> computeArgument(ast::BoundAggregation& aggregation, const std::shared_ptr<ast::Expression>& expression, bool nullable, const std::string& prefix);
+   std::shared_ptr<VariableReference> bindAggregate(ast::BoundAggregation& aggregation, const ast::AggregateExpression& aggregate);
+   ast::BoundExpression bindExpression(const std::shared_ptr<ast::Expression>& expression, const VariableMapping& visible, ast::BoundAggregation* aggregation);
 
    SparqlContext context;
    std::string defaultGraph;
    std::string variableScope;
+   std::string aggregationScope;
    std::vector<GroupState> groups;
    std::map<std::string, std::shared_ptr<ast::GraphReference>> graphsByIri;
    std::vector<std::shared_ptr<ast::GraphReference>> graphs;

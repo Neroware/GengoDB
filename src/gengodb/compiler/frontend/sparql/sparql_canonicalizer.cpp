@@ -80,11 +80,20 @@ void SparqlCanonicalizer::canonicalize(ast::QueryNode& query) {
 
     for (auto& clause : query.datasetClauses)
         clause->iri = resolve(*clause->iri);
-    if (query.solutionModifier) {
-        for (auto& condition : query.solutionModifier->orderBy)
+    if (query.queryType == ast::QueryType::SELECT) {
+        for (auto& item : static_cast<ast::SelectQuery&>(query).projection) {
+            if (item->expression) canonicalizeExpression(*item->expression);
+        }
+    }
+    if (const auto& modifier = query.solutionModifier) {
+        for (auto& condition : modifier->groupBy)
+            canonicalizeExpression(*condition->expression);
+        for (auto& condition : modifier->having)
+            canonicalizeExpression(*condition);
+        for (auto& condition : modifier->orderBy)
             canonicalizeExpression(*condition->expression);
     }
-    if (query.where) query.where = canonicalizeGroup(*query.where, nullptr, /*flatten=*/true);
+    if (query.where) query.where = canonicalizeGroup(*query.where, nullptr, true);
     if (!query.where || query.where->elements.empty()) throw SparqlUnsupportedError("the WHERE clause contains no graph patterns", query.loc);
     assert(isCanonical(*query.where) && "canonicalization did not produce the normal form");
 }
@@ -94,17 +103,6 @@ void SparqlCanonicalizer::checkSupported(const ast::QueryNode& query) {
         const auto& describe = static_cast<const ast::DescribeQuery&>(query);
         const auto& at = describe.targets.empty() ? query.loc : describe.targets.front()->loc;
         throw SparqlUnsupportedError("DESCRIBE queries are not supported", at);
-    }
-    const auto& select = static_cast<const ast::SelectQuery&>(query);
-    for (const auto& item : select.projection) {
-        if (item->expression) throw SparqlUnsupportedError("SELECT expressions are not yet supported", item->loc);
-    }
-    if (const auto& modifier = select.solutionModifier) {
-        if (!modifier->groupBy.empty()) throw SparqlUnsupportedError("GROUP BY is not yet supported", modifier->groupBy.front()->loc);
-        if (!modifier->having.empty()) throw SparqlUnsupportedError("HAVING is not yet supported", modifier->having.front()->loc);
-        for (const auto& condition : modifier->orderBy) {
-            if (condition->expression->exprClass == ast::ExpressionClass::AGGREGATE) throw SparqlUnsupportedError("aggregates are not yet supported", condition->loc);
-        }
     }
 }
 

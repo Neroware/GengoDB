@@ -64,6 +64,145 @@ const ast::Variable* variableOf(const ast::Expression& expression) {
     return term->termType == ast::TermType::VARIABLE ? static_cast<const ast::Variable*>(term.get()) : nullptr;
 }
 
+bool containsAggregate(const ast::Expression& expression) {
+    auto any = [](const std::vector<std::shared_ptr<ast::Expression>>& children) {
+        return std::any_of(children.begin(), children.end(), [](const auto& child) { return containsAggregate(*child); });
+    };
+    switch (expression.exprClass) {
+        case ast::ExpressionClass::TERM:
+            return false;
+        case ast::ExpressionClass::CONJUNCTION:
+            return any(static_cast<const ast::ConjunctionExpression&>(expression).children);
+        case ast::ExpressionClass::COMPARISON: {
+            const auto& comparison = static_cast<const ast::ComparisonExpression&>(expression);
+            return containsAggregate(*comparison.left) || containsAggregate(*comparison.right);
+        }
+        case ast::ExpressionClass::OPERATOR:
+            return any(static_cast<const ast::OperatorExpression&>(expression).children);
+        case ast::ExpressionClass::FUNCTION:
+            return any(static_cast<const ast::FunctionExpression&>(expression).arguments);
+        case ast::ExpressionClass::AGGREGATE:
+            return true;
+    }
+    return false;
+}
+
+void rejectAggregates(const ast::Expression& expression, const std::string& clause) {
+    if (containsAggregate(expression)) throw SparqlSemanticError("aggregates are not allowed in " + clause + " (only in SELECT, HAVING and ORDER BY)", expression.loc);
+}
+
+using Replacement = std::function<std::shared_ptr<ast::Expression>(const std::shared_ptr<ast::Expression>&)>;
+std::shared_ptr<ast::Expression> rewrite(const std::shared_ptr<ast::Expression>& expression, const Replacement& replace) {
+    if (auto replaced = replace(expression)) return replaced;
+    bool changed = false;
+    auto children = [&](const std::vector<std::shared_ptr<ast::Expression>>& expressions) {
+        std::vector<std::shared_ptr<ast::Expression>> result;
+        for (const auto& child : expressions) {
+            result.push_back(rewrite(child, replace));
+            changed |= result.back() != child;
+        }
+        return result;
+    };
+    std::shared_ptr<ast::Expression> result;
+    switch (expression->exprClass) {
+        case ast::ExpressionClass::TERM:
+            return expression;
+        case ast::ExpressionClass::CONJUNCTION:
+            result = std::make_shared<ast::ConjunctionExpression>(expression->type, children(static_cast<const ast::ConjunctionExpression&>(*expression).children));
+            break;
+        case ast::ExpressionClass::COMPARISON: {
+            const auto& comparison = static_cast<const ast::ComparisonExpression&>(*expression);
+            auto operands = children({comparison.left, comparison.right});
+            result = std::make_shared<ast::ComparisonExpression>(expression->type, operands[0], operands[1]);
+            break;
+        }
+        case ast::ExpressionClass::OPERATOR:
+            result = std::make_shared<ast::OperatorExpression>(expression->type, children(static_cast<const ast::OperatorExpression&>(*expression).children));
+            break;
+        case ast::ExpressionClass::FUNCTION: {
+            const auto& call = static_cast<const ast::FunctionExpression&>(*expression);
+            result = std::make_shared<ast::FunctionExpression>(call.builtinName, call.iri, children(call.arguments));
+            break;
+        }
+        case ast::ExpressionClass::AGGREGATE: {
+            const auto& aggregate = static_cast<const ast::AggregateExpression&>(*expression);
+            if (!aggregate.argument) return expression;
+            auto copy = std::make_shared<ast::AggregateExpression>(aggregate.aggregateType, aggregate.distinct, children({aggregate.argument}).front());
+            copy->separator = aggregate.separator;
+            result = std::move(copy);
+            break;
+        }
+    }
+    if (!changed) return expression;
+    result->loc = expression->loc;
+    return result;
+}
+
+bool sameTerm(const ast::Term& left, const ast::Term& right) {
+    if (left.termType != right.termType) return false;
+    switch (left.termType) {
+        case ast::TermType::VARIABLE:
+            return static_cast<const ast::Variable&>(left).name == static_cast<const ast::Variable&>(right).name;
+        case ast::TermType::IRI:
+            return static_cast<const ast::Iri&>(left).iri == static_cast<const ast::Iri&>(right).iri;
+        case ast::TermType::PREFIXED_NAME: {
+            const auto& l = static_cast<const ast::PrefixedName&>(left);
+            const auto& r = static_cast<const ast::PrefixedName&>(right);
+            return l.prefix == r.prefix && l.local == r.local;
+        }
+        case ast::TermType::BLANK_NODE:
+            return static_cast<const ast::BlankNode&>(left).label == static_cast<const ast::BlankNode&>(right).label;
+        case ast::TermType::LITERAL: {
+            const auto& l = static_cast<const ast::Literal&>(left);
+            const auto& r = static_cast<const ast::Literal&>(right);
+            if (l.literalType != r.literalType || l.lexicalForm != r.lexicalForm || l.langTag != r.langTag || !l.datatype != !r.datatype) return false;
+            return !l.datatype || sameTerm(*l.datatype, *r.datatype);
+        }
+    }
+    return false;
+}
+
+bool sameExpression(const ast::Expression& left, const ast::Expression& right) {
+    if (left.exprClass != right.exprClass || left.type != right.type) return false;
+    auto sameList = [](const std::vector<std::shared_ptr<ast::Expression>>& l, const std::vector<std::shared_ptr<ast::Expression>>& r) {
+        return std::equal(l.begin(), l.end(), r.begin(), r.end(), [](const auto& a, const auto& b) { return sameExpression(*a, *b); });
+    };
+    switch (left.exprClass) {
+        case ast::ExpressionClass::TERM:
+            return sameTerm(*static_cast<const ast::TermExpression&>(left).term, *static_cast<const ast::TermExpression&>(right).term);
+        case ast::ExpressionClass::CONJUNCTION:
+            return sameList(static_cast<const ast::ConjunctionExpression&>(left).children, static_cast<const ast::ConjunctionExpression&>(right).children);
+        case ast::ExpressionClass::COMPARISON: {
+            const auto& l = static_cast<const ast::ComparisonExpression&>(left);
+            const auto& r = static_cast<const ast::ComparisonExpression&>(right);
+            return sameExpression(*l.left, *r.left) && sameExpression(*l.right, *r.right);
+        }
+        case ast::ExpressionClass::OPERATOR:
+            return sameList(static_cast<const ast::OperatorExpression&>(left).children, static_cast<const ast::OperatorExpression&>(right).children);
+        case ast::ExpressionClass::FUNCTION: {
+            const auto& l = static_cast<const ast::FunctionExpression&>(left);
+            const auto& r = static_cast<const ast::FunctionExpression&>(right);
+            if (l.builtinName != r.builtinName || !l.iri != !r.iri || (l.iri && !sameTerm(*l.iri, *r.iri))) return false;
+            return sameList(l.arguments, r.arguments);
+        }
+        case ast::ExpressionClass::AGGREGATE: {
+            const auto& l = static_cast<const ast::AggregateExpression&>(left);
+            const auto& r = static_cast<const ast::AggregateExpression&>(right);
+            if (l.aggregateType != r.aggregateType || l.distinct != r.distinct || l.separator != r.separator || !l.argument != !r.argument) return false;
+            return !l.argument || sameExpression(*l.argument, *r.argument);
+        }
+    }
+    return false;
+}
+
+std::shared_ptr<ast::Expression> variableExpression(const std::string& name, const location& loc) {
+    auto variable = std::make_shared<ast::Variable>(name);
+    variable->loc = loc;
+    auto result = std::make_shared<ast::TermExpression>(std::move(variable));
+    result->loc = loc;
+    return result;
+}
+
 } // namespace
 
 SparqlAnalyzer::SparqlAnalyzer(std::string defaultGraph) : defaultGraph(std::move(defaultGraph)) {}
@@ -85,46 +224,179 @@ std::shared_ptr<ast::BoundQuery> SparqlAnalyzer::analyze(const ast::QueryNode& q
     result->where = analyzeGroup(*query.where, ast::GroupKind::BASIC, query.where->loc, {});
     if (graphs.empty()) registerGraph(defaultGraph);
     result->graphs = graphs;
-
-    if (select.selectAll) {
-        for (auto& variable : context.definedVariables()) result->projection.push_back({variable->name, variable});
-    } else {
-        for (const auto& item : select.projection) {
-            result->projection.push_back({item->variable->name, boundVariable(item->variable->name, item->loc, "selected")});
-        }
-    }
     result->distinct = select.modifier == ast::SelectModifier::DISTINCT;
     analyzeSolutionModifiers(select, *result);
     return result;
 }
 
-std::shared_ptr<VariableReference> SparqlAnalyzer::boundVariable(const std::string& name, const location& loc, const std::string& clause) {
-   auto variable = context.lookup(name);
-   if (!variable) throw SparqlSemanticError(clause + " variable ?" + name + " is not bound in the WHERE clause", loc);
-   return variable;
-}
+//===----------------------------------------------------------------------===//
+// Aggregation, SELECT expressions and solution modifiers
+//===----------------------------------------------------------------------===//
 
 void SparqlAnalyzer::analyzeSolutionModifiers(const ast::SelectQuery& select, ast::BoundQuery& result) {
-    const auto& modifier = select.solutionModifier;
-    if (!modifier) return;
-    result.limit = modifier->limit;
-    result.offset = modifier->offset;
+    static const ast::SolutionModifier noModifier;
+    const auto& modifier = select.solutionModifier ? *select.solutionModifier : noModifier;
+    result.limit = modifier.limit;
+    result.offset = modifier.offset;
+
+    bool aggregates = !modifier.groupBy.empty() || !modifier.having.empty();
+    for (const auto& item : select.projection) aggregates |= item->expression && containsAggregate(*item->expression);
+    for (const auto& condition : modifier.orderBy) aggregates |= containsAggregate(*condition->expression);
+    auto notGrouped = [](const std::string& name, const std::string& where, const location& loc) {
+        return SparqlSemanticError("variable ?" + name + " " + where + " is neither grouped (GROUP BY) nor aggregated", loc);
+    };
+
+    VariableMapping visible;
+    if (aggregates) {
+        if (select.selectAll) throw SparqlSemanticError("SELECT * is not allowed together with GROUP BY, HAVING or aggregates", select.loc);
+        result.aggregation = analyzeGrouping(modifier, select.loc, visible);
+        for (const auto& condition : modifier.having) {
+            result.aggregation->having.push_back(bindExpression(condition, visible, result.aggregation.get()));
+        }
+    } else {
+        for (const auto& variable : context.definedVariables()) visible[variable->name] = variable;
+    }
+
+    std::set<std::string> projected;
+    std::string selectScope;
+    for (const auto& item : select.projection) {
+        const auto& name = item->variable->name;
+        if (item->expression) {
+            if (projected.count(name)) throw SparqlSemanticError("SELECT alias ?" + name + " is already projected", item->variable->loc);
+            if (visible.count(name) || context.lookup(name)) throw SparqlSemanticError("SELECT alias ?" + name + " is already in scope", item->variable->loc);
+            auto bound = bindExpression(item->expression, visible, result.aggregation.get());
+            forEachVariable(*bound.expression, [&](const std::string& variable) {
+                if (aggregates && !bound.resolution.count(variable)) throw notGrouped(variable, "in the SELECT expression for ?" + name, item->loc);
+            });
+            if (const auto* variable = variableOf(*bound.expression); variable && variable->name.starts_with('#')) {
+                visible[name] = bound.resolution.at(variable->name);
+            } else {
+                if (selectScope.empty()) selectScope = context.getUniqueScope("select");
+                auto target = std::make_shared<VariableReference>(selectScope, name, VariableKind::VALUE, true);
+                result.selectExpressions.push_back({target, std::move(bound)});
+                visible[name] = target;
+            }
+        }
+        projected.insert(name);
+    }
+
+    if (select.selectAll) {
+        for (const auto& variable : context.definedVariables()) result.projection.push_back({variable->name, variable});
+    }
+    for (const auto& item : select.projection) {
+        const auto& name = item->variable->name;
+        auto it = visible.find(name);
+        if (it == visible.end()) {
+            if (aggregates) throw notGrouped(name, "is projected but", item->loc);
+            throw SparqlSemanticError("selected variable ?" + name + " is not bound in the WHERE clause", item->loc);
+        }
+        result.projection.push_back({name, it->second});
+    }
+
     std::string keyScope;
-    for (size_t i = 0; i < modifier->orderBy.size(); i++) {
-        const auto& condition = *modifier->orderBy[i];
+    for (size_t i = 0; i < modifier.orderBy.size(); i++) {
+        const auto& condition = *modifier.orderBy[i];
         ast::BoundOrderKey key;
         key.loc = condition.loc;
         key.descending = condition.orderType == ast::OrderType::DESCENDING;
         if (const auto* variable = variableOf(*condition.expression)) {
-            key.column = boundVariable(variable->name, condition.loc, "ORDER BY");
+            auto it = visible.find(variable->name);
+            if (it == visible.end()) {
+                if (aggregates) throw notGrouped(variable->name, "in ORDER BY", condition.loc);
+                throw SparqlSemanticError("ORDER BY variable ?" + variable->name + " is not bound in the WHERE clause", condition.loc);
+            }
+            key.column = it->second;
         } else {
             if (keyScope.empty()) keyScope = context.getUniqueScope("orderby");
             key.column = std::make_shared<VariableReference>(keyScope, "key" + std::to_string(i), VariableKind::VALUE, false);
-            key.expression = condition.expression;
-            key.resolution = resolve(*condition.expression, {}, true);
+            auto bound = bindExpression(condition.expression, visible, result.aggregation.get());
+            key.expression = std::move(bound.expression);
+            key.resolution = std::move(bound.resolution);
         }
         result.orderBy.push_back(std::move(key));
     }
+}
+
+std::shared_ptr<ast::BoundAggregation> SparqlAnalyzer::analyzeGrouping(const ast::SolutionModifier& modifier, const location& loc, VariableMapping& visible) {
+    auto aggregation = std::make_shared<ast::BoundAggregation>();
+    aggregation->loc = modifier.groupBy.empty() ? loc : modifier.groupBy.front()->loc;
+    aggregation->solution = context.definedVariables();
+    aggregationScope = context.getUniqueScope("aggr");
+
+    for (const auto& condition : modifier.groupBy) {
+        const auto& expression = condition->expression;
+        rejectAggregates(*expression, "GROUP BY");
+        std::shared_ptr<VariableReference> key;
+        std::string name;
+        if (condition->alias) {
+            name = condition->alias->name;
+            if (context.lookup(name)) throw SparqlSemanticError("GROUP BY alias ?" + name + " is already in scope in the WHERE clause", condition->alias->loc);
+            if (visible.count(name)) throw SparqlSemanticError("GROUP BY alias ?" + name + " is defined twice", condition->alias->loc);
+            key = computeArgument(*aggregation, expression, true, "key");
+        } else if (const auto* variable = variableOf(*expression)) {
+            name = variable->name;
+            if (visible.count(name)) continue;
+            key = context.lookup(name);
+            if (!key) key = computeArgument(*aggregation, expression, true, "key");
+        } else {
+            key = computeArgument(*aggregation, expression, true, "key");
+        }
+        if (std::find(aggregation->groupKeys.begin(), aggregation->groupKeys.end(), key) == aggregation->groupKeys.end()) aggregation->groupKeys.push_back(key);
+        if (!name.empty()) visible[name] = key;
+    }
+    return aggregation;
+}
+
+std::shared_ptr<VariableReference> SparqlAnalyzer::computeArgument(ast::BoundAggregation& aggregation, const std::shared_ptr<ast::Expression>& expression, bool nullable, const std::string& prefix) {
+    for (const auto& computation : aggregation.arguments) {
+        if (computation.target->nullable == nullable && sameExpression(*computation.value.expression, *expression)) return computation.target;
+    }
+    auto target = std::make_shared<VariableReference>(aggregationScope, prefix + std::to_string(aggregation.arguments.size()), VariableKind::VALUE, nullable);
+    aggregation.arguments.push_back({target, {expression, resolve(*expression, {}, true)}});
+    return target;
+}
+
+std::shared_ptr<VariableReference> SparqlAnalyzer::bindAggregate(ast::BoundAggregation& aggregation, const ast::AggregateExpression& aggregate) {
+    ast::BoundAggregate bound;
+    bound.loc = aggregate.loc;
+    bound.function = aggregate.aggregateType;
+    bound.distinct = aggregate.distinct;
+    if (aggregate.aggregateType == ast::AggregateType::GROUP_CONCAT) bound.separator = aggregate.separator.value_or(" ");
+    if (const auto& argument = aggregate.argument) {
+        if (containsAggregate(*argument)) throw SparqlSemanticError("aggregates must not be nested", argument->loc);
+        if (const auto* variable = variableOf(*argument)) {
+            bound.argument = context.lookup(variable->name);
+            if (!bound.argument) bound.argument = computeArgument(aggregation, argument, true, "arg");
+        } else {
+            bool poisons = aggregate.aggregateType == ast::AggregateType::SUM || aggregate.aggregateType == ast::AggregateType::AVG;
+            bound.argument = computeArgument(aggregation, argument, !poisons, "arg");
+        }
+    }
+    for (const auto& existing : aggregation.aggregates) {
+        if (existing.function == bound.function && existing.distinct == bound.distinct && existing.separator == bound.separator && existing.argument == bound.argument) return existing.result;
+    }
+    bool nullable = bound.function == ast::AggregateType::MIN || bound.function == ast::AggregateType::MAX || bound.function == ast::AggregateType::SAMPLE;
+    bound.result = std::make_shared<VariableReference>(aggregationScope, "agg" + std::to_string(aggregation.aggregates.size()), VariableKind::VALUE, nullable);
+    aggregation.aggregates.push_back(bound);
+    return bound.result;
+}
+
+ast::BoundExpression SparqlAnalyzer::bindExpression(const std::shared_ptr<ast::Expression>& expression, const VariableMapping& visible, ast::BoundAggregation* aggregation) {
+    ast::BoundExpression result;
+    result.expression = rewrite(expression, [&](const std::shared_ptr<ast::Expression>& node) -> std::shared_ptr<ast::Expression> {
+        if (node->exprClass != ast::ExpressionClass::AGGREGATE) return nullptr;
+        assert(aggregation && "aggregate outside of an aggregation");
+        auto column = bindAggregate(*aggregation, static_cast<const ast::AggregateExpression&>(*node));
+        // '#' cannot occur in a SPARQL variable name
+        std::string name = "#" + column->name;
+        result.resolution[name] = column;
+        return variableExpression(name, node->loc);
+    });
+    forEachVariable(*result.expression, [&](const std::string& name) {
+        if (result.resolution.count(name)) return;
+        if (auto it = visible.find(name); it != visible.end()) result.resolution[name] = it->second;
+    });
+    return result;
 }
 
 //===----------------------------------------------------------------------===//
@@ -346,6 +618,7 @@ std::shared_ptr<ast::BoundFilter> SparqlAnalyzer::analyzeFilter(const ast::Filte
     const auto& state = groups.back();
     std::set<std::string> visible = state.bound;
     visible.insert(state.outer.begin(), state.outer.end());
+    rejectAggregates(*filter.constraint, "FILTER");
     auto result = std::make_shared<ast::BoundFilter>(filter.loc, filter.constraint);
     result->resolution = resolve(*filter.constraint, visible, false);
     return result;
@@ -353,6 +626,7 @@ std::shared_ptr<ast::BoundFilter> SparqlAnalyzer::analyzeFilter(const ast::Filte
 
 std::shared_ptr<ast::BoundExtend> SparqlAnalyzer::analyzeBind(const ast::BindPattern& bind) {
     const auto& name = bind.variable->name;
+    rejectAggregates(*bind.expression, "BIND");
     auto& state = groups.back();
     if (state.bound.count(name)) 
         throw SparqlSemanticError("BIND target ?" + name + " is already in scope in its group graph pattern", bind.variable->loc);

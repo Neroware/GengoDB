@@ -135,6 +135,34 @@ struct BoundOrderKey {
     VariableMapping resolution;
 };
 
+struct BoundExpression {
+    std::shared_ptr<Expression> expression;
+    VariableMapping resolution;
+};
+
+struct BoundComputation {
+    std::shared_ptr<VariableReference> target;
+    BoundExpression value;
+};
+
+struct BoundAggregate {
+    location loc;
+    AggregateType function;
+    bool distinct = false;
+    std::string separator;
+    std::shared_ptr<VariableReference> argument;
+    std::shared_ptr<VariableReference> result;
+};
+
+struct BoundAggregation {
+    location loc;
+    std::vector<BoundComputation> arguments;
+    std::vector<std::shared_ptr<VariableReference>> groupKeys;
+    std::vector<BoundAggregate> aggregates;
+    std::vector<std::shared_ptr<VariableReference>> solution;
+    std::vector<BoundExpression> having;
+};
+
 struct BoundProjection {
     std::string name;
     std::shared_ptr<VariableReference> variable;
@@ -145,6 +173,8 @@ class BoundQuery {
     location loc;
     std::vector<std::shared_ptr<GraphReference>> graphs;
     std::shared_ptr<BoundGroup> where;
+    std::shared_ptr<BoundAggregation> aggregation;
+    std::vector<BoundComputation> selectExpressions;
     std::vector<BoundProjection> projection;
     bool distinct = false;
     std::vector<BoundOrderKey> orderBy;

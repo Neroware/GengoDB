@@ -31,6 +31,8 @@
 #include "mlir/IR/BuiltinDialect.h"
 
 #include <cassert>
+#include <map>
+#include <memory>
 
 namespace gengodb::sparql {
 namespace {
@@ -73,6 +75,8 @@ class SparqlMLIRTranslator {
                 if (!rootInput) rootInput = stream;
             }
             mlir::Value stream = translateGroup(*query.where, rootInput);
+            if (query.aggregation) stream = translateAggregation(*query.aggregation, stream);
+            for (const auto& computation : query.selectExpressions) stream = computeColumns({computation}, stream, locOf(computation.value.expression->loc));
 
             llvm::SmallVector<mlir::Attribute> outRefs;
             for (const auto& item : query.projection) outRefs.push_back(item.variable->createRef(builder, colMgr));
@@ -144,6 +148,198 @@ class SparqlMLIRTranslator {
         auto mapOp = builder.create<relalg::MapOp>(loc, streamType(), stream, builder.getArrayAttr(computedCols));
         mapOp.getPredicate().push_back(block);
         return mapOp.getResult();
+    }
+
+    mlir::Value computeColumns(const std::vector<ast::BoundComputation>& computations, mlir::Value stream, mlir::Location loc) {
+        if (computations.empty()) return stream;
+        llvm::SmallVector<mlir::Attribute> defs;
+        for (const auto& computation : computations) defs.push_back(computation.target->createDef(builder, colMgr));
+        auto mapOp = builder.create<relalg::MapOp>(loc, streamType(), stream, builder.getArrayAttr(defs));
+        auto* block = new mlir::Block;
+        mapOp.getPredicate().push_back(block);
+        mlir::Value tuple = block->addArgument(tuples::TupleType::get(ctxt), loc);
+        mlir::OpBuilder::InsertionGuard guard(builder);
+        builder.setInsertionPointToStart(block);
+        llvm::SmallVector<mlir::Value> values;
+        for (const auto& computation : computations) {
+            auto translator = expressionTranslator(computation.value.resolution);
+            const auto& expression = *computation.value.expression;
+            values.push_back(computation.target->nullable ? translator.translateBindValue(expression, tuple) : translator.translateValue(expression, tuple));
+        }
+        builder.create<tuples::ReturnOp>(loc, values);
+        return mapOp.getResult();
+    }
+
+    //===------------------------------------------------------------------===//
+    // Aggregation
+    //===------------------------------------------------------------------===//
+
+    static bool needsPostProcessing(ast::AggregateType function) {
+        return function == ast::AggregateType::COUNT || function == ast::AggregateType::AVG || function == ast::AggregateType::GROUP_CONCAT;
+    }
+
+    mlir::Value translateAggregation(const ast::BoundAggregation& aggregation, mlir::Value stream) {
+        auto loc = locOf(aggregation.loc);
+        auto variantType = variant::VariantType::get(ctxt);
+        auto nullableVariantType = db::NullableType::get(ctxt, variantType);
+        auto i64Type = builder.getI64Type();
+        stream = computeColumns(aggregation.arguments, stream, loc);
+
+        llvm::SmallVector<mlir::Attribute> groupRefs;
+        for (const auto& key : aggregation.groupKeys) groupRefs.push_back(key->createRef(builder, colMgr));
+
+        const size_t n = aggregation.aggregates.size();
+        std::vector<tuples::ColumnDefAttr> rawDefs(n);
+        std::vector<tuples::ColumnDefAttr> countDefs(n);
+        llvm::SmallVector<mlir::Attribute> computedCols;
+        auto block = std::make_unique<mlir::Block>();
+        mlir::Value relation = block->addArgument(streamType(), loc);
+        block->addArgument(tuples::TupleType::get(ctxt), loc);
+        {
+            mlir::OpBuilder::InsertionGuard guard(builder);
+            builder.setInsertionPointToStart(block.get());
+            std::map<const VariableReference*, mlir::Value> distinctRelations;
+            llvm::SmallVector<mlir::Value> results;
+            for (size_t i = 0; i < n; i++) {
+                const auto& aggregate = aggregation.aggregates[i];
+                auto aggregateLoc = locOf(aggregate.loc);
+                tuples::ColumnRefAttr argument = aggregate.argument ? aggregate.argument->createRef(builder, colMgr) : tuples::ColumnRefAttr();
+                mlir::Value input = relation;
+                if (aggregate.distinct) {
+                    auto& distinct = distinctRelations[aggregate.argument.get()];
+                    if (!distinct) {
+                        llvm::SmallVector<mlir::Attribute> columns;
+                        if (aggregate.argument) {
+                            columns.push_back(argument);
+                        } else {
+                            for (const auto& variable : aggregation.solution) columns.push_back(variable->createRef(builder, colMgr));
+                        }
+                        distinct = builder.create<relalg::ProjectionOp>(aggregateLoc, relalg::SetSemantic::distinct, relation, builder.getArrayAttr(columns));
+                    }
+                    input = distinct;
+                }
+                mlir::Value result;
+                switch (aggregate.function) {
+                    case ast::AggregateType::COUNT:
+                        if (aggregate.argument) {
+                            result = builder.create<relalg::AggrFuncOp>(aggregateLoc, i64Type, relalg::AggrFunc::count, input, argument);
+                        } else {
+                            result = builder.create<relalg::CountRowsOp>(aggregateLoc, i64Type, input);
+                        }
+                        break;
+                    case ast::AggregateType::SUM:
+                        result = builder.create<relalg::AggrFuncOp>(aggregateLoc, variantType, relalg::AggrFunc::sum, input, argument);
+                        break;
+                    case ast::AggregateType::AVG: {
+                        result = builder.create<relalg::AggrFuncOp>(aggregateLoc, variantType, relalg::AggrFunc::sum, input, argument);
+                        countDefs[i] = colMgr.createDef(aggregate.result->scope, aggregate.result->name + "_count");
+                        countDefs[i].getColumn().type = i64Type;
+                        computedCols.push_back(countDefs[i]);
+                        results.push_back(builder.create<relalg::AggrFuncOp>(aggregateLoc, i64Type, relalg::AggrFunc::count, input, argument));
+                        break;
+                    }
+                    case ast::AggregateType::MIN:
+                        result = builder.create<relalg::AggrFuncOp>(aggregateLoc, nullableVariantType, relalg::AggrFunc::min, input, argument);
+                        break;
+                    case ast::AggregateType::MAX:
+                        result = builder.create<relalg::AggrFuncOp>(aggregateLoc, nullableVariantType, relalg::AggrFunc::max, input, argument);
+                        break;
+                    case ast::AggregateType::SAMPLE:
+                        result = builder.create<relalg::AggrFuncOp>(aggregateLoc, nullableVariantType, relalg::AggrFunc::any, input, argument);
+                        break;
+                    case ast::AggregateType::GROUP_CONCAT: {
+                        auto concat = builder.create<relalg::AggrFuncOp>(aggregateLoc, nullableVariantType, relalg::AggrFunc::group_concat, input, argument);
+                        concat->setAttr("separator", builder.getStringAttr(aggregate.separator));
+                        result = concat;
+                        break;
+                    }
+                }
+                if (needsPostProcessing(aggregate.function)) {
+                    rawDefs[i] = colMgr.createDef(aggregate.result->scope, aggregate.result->name + "_raw");
+                    rawDefs[i].getColumn().type = result.getType();
+                } else {
+                    rawDefs[i] = aggregate.result->createDef(builder, colMgr);
+                }
+                computedCols.push_back(rawDefs[i]);
+                results.push_back(result);
+            }
+            builder.create<tuples::ReturnOp>(loc, results);
+        }
+        auto aggregationOp = builder.create<relalg::AggregationOp>(loc, streamType(), stream, builder.getArrayAttr(groupRefs), builder.getArrayAttr(computedCols));
+        aggregationOp.getAggrFunc().push_back(block.release());
+        stream = postProcessAggregates(aggregation, rawDefs, countDefs, aggregationOp.getResult(), loc);
+
+        if (!aggregation.having.empty()) {
+            auto selection = builder.create<relalg::SelectionOp>(loc, streamType(), stream);
+            auto* predicateBlock = new mlir::Block;
+            selection.getPredicate().push_back(predicateBlock);
+            mlir::Value tuple = predicateBlock->addArgument(tuples::TupleType::get(ctxt), loc);
+            mlir::OpBuilder::InsertionGuard guard(builder);
+            builder.setInsertionPointToStart(predicateBlock);
+            llvm::SmallVector<mlir::Value> predicates;
+            for (const auto& condition : aggregation.having) {
+                predicates.push_back(expressionTranslator(condition.resolution).translateConstraint(*condition.expression, tuple));
+            }
+            mlir::Value predicate = predicates.size() == 1 ? predicates.front() : builder.create<db::AndOp>(loc, predicates).getResult();
+            builder.create<tuples::ReturnOp>(loc, predicate);
+            stream = selection.getResult();
+        }
+        return stream;
+    }
+
+    mlir::Value postProcessAggregates(const ast::BoundAggregation& aggregation, const std::vector<tuples::ColumnDefAttr>& rawDefs,
+        const std::vector<tuples::ColumnDefAttr>& countDefs, mlir::Value stream, mlir::Location loc) {
+            auto variantType = variant::VariantType::get(ctxt);
+            auto nullableVariantType = db::NullableType::get(ctxt, variantType);
+            auto i64Type = builder.getI64Type();
+            llvm::SmallVector<mlir::Attribute> defs;
+            for (const auto& aggregate : aggregation.aggregates) {
+                if (needsPostProcessing(aggregate.function)) defs.push_back(aggregate.result->createDef(builder, colMgr));
+            }
+            if (defs.empty()) return stream;
+            auto mapOp = builder.create<relalg::MapOp>(loc, streamType(), stream, builder.getArrayAttr(defs));
+            auto* block = new mlir::Block;
+            mapOp.getPredicate().push_back(block);
+            mlir::Value tuple = block->addArgument(tuples::TupleType::get(ctxt), loc);
+            mlir::OpBuilder::InsertionGuard guard(builder);
+            builder.setInsertionPointToStart(block);
+            llvm::SmallVector<mlir::Value> values;
+            for (size_t i = 0; i < aggregation.aggregates.size(); i++) {
+                const auto& aggregate = aggregation.aggregates[i];
+                if (!needsPostProcessing(aggregate.function)) continue;
+                auto raw = colMgr.createRef(rawDefs[i].getColumnPtr().get());
+                switch (aggregate.function) {
+                    case ast::AggregateType::COUNT: {
+                        mlir::Value count = builder.create<tuples::GetColumnOp>(loc, i64Type, raw, tuple);
+                        values.push_back(builder.create<variant::CreateScalarOp>(loc, variantType, count));
+                        break;
+                    }
+                    case ast::AggregateType::GROUP_CONCAT: {
+                        mlir::Value concat = builder.create<tuples::GetColumnOp>(loc, nullableVariantType, raw, tuple);
+                        mlir::Value isNull = builder.create<db::IsNullOp>(loc, concat);
+                        mlir::Value value = builder.create<db::NullableGetVal>(loc, concat);
+                        mlir::Value emptyString = builder.create<db::ConstantOp>(loc, db::StringType::get(ctxt), builder.getStringAttr(""));
+                        mlir::Value empty = builder.create<variant::CreateScalarOp>(loc, variantType, emptyString);
+                        values.push_back(builder.create<mlir::arith::SelectOp>(loc, isNull, empty, value));
+                        break;
+                    }
+                    case ast::AggregateType::AVG: {
+                        mlir::Value sum = builder.create<tuples::GetColumnOp>(loc, variantType, raw, tuple);
+                        mlir::Value count = builder.create<tuples::GetColumnOp>(loc, i64Type, colMgr.createRef(countDefs[i].getColumnPtr().get()), tuple);
+                        mlir::Value zero = builder.create<mlir::arith::ConstantIntOp>(loc, 0, 64);
+                        mlir::Value one = builder.create<mlir::arith::ConstantIntOp>(loc, 1, 64);
+                        mlir::Value isEmpty = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::eq, count, zero);
+                        mlir::Value divisor = builder.create<mlir::arith::SelectOp>(loc, isEmpty, one, count);
+                        mlir::Value divisorTerm = builder.create<variant::CreateScalarOp>(loc, variantType, divisor);
+                        values.push_back(builder.create<variant::ArithOp>(loc, variantType, variant::VariantArithPredicate::div, sum, divisorTerm));
+                        break;
+                    }
+                    default:
+                        llvm_unreachable("aggregate without post-processing");
+                }
+            }
+            builder.create<tuples::ReturnOp>(loc, values);
+            return mapOp.getResult();
     }
 
     //===------------------------------------------------------------------===//

@@ -44,7 +44,7 @@ class SparqlCanonicalizer {
    void canonicalize(ast::QueryNode& query);
 
    private:
-   std::shared_ptr<ast::GroupGraphPattern> canonicalizeGroup(const ast::GroupGraphPattern& group, const std::shared_ptr<ast::Term>& graph, bool flatten);
+   std::shared_ptr<ast::GroupGraphPattern> canonicalizeGroup(const ast::GroupGraphPattern& group, const std::shared_ptr<ast::Term>& graph, bool flatten = true);
    std::shared_ptr<ast::TriplePattern> canonicalizeTriple(const ast::TriplePattern& triple, const std::shared_ptr<ast::Term>& graph);
    std::shared_ptr<ast::Term> canonicalizeTerm(const std::shared_ptr<ast::Term>& term);
    void canonicalizeExpression(ast::Expression& expression);
