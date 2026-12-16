@@ -1,0 +1,11 @@
+PREFIX ex: <http://example.org/>
+
+# a variable repeated in one triple, unbound on the left (OPTIONAL)
+SELECT ?p ?cup ?d
+WHERE {
+    GRAPH <file://resources/ttl/coffee/coffee.ttl#rdf> {
+        ?p ex:cup ?cup .
+        OPTIONAL { ?cup ex:drinks ?d . }
+        ?d ex:rel ?d .
+    }
+}

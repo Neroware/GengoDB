@@ -1,0 +1,11 @@
+PREFIX ex: <http://example.org/>
+
+# ?d may be unbound on the left: the OPTIONAL condition reads the right ?d where the left one is unbound
+SELECT ?p ?cup ?d
+WHERE {
+    GRAPH <file://resources/ttl/coffee/coffee.ttl#rdf> {
+        ?p ex:cup ?cup .
+        OPTIONAL { ?cup ex:drinks ?d }
+        OPTIONAL { ?p ex:drinks ?d FILTER(?d != ex:tea) }
+    }
+}

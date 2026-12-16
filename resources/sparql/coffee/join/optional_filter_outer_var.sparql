@@ -1,0 +1,10 @@
+PREFIX ex: <http://example.org/>
+
+# the FILTER of an OPTIONAL is the left join condition and reads the outer ?d
+SELECT ?p ?d ?a
+WHERE {
+    GRAPH <file://resources/ttl/coffee/coffee.ttl#rdf> {
+        ?p ex:drinks ?d .
+        OPTIONAL { ?p ex:age ?a FILTER(?d = ex:coffee) }
+    }
+}

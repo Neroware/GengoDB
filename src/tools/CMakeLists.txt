@@ -67,19 +67,24 @@ target_compile_definitions(sparql PRIVATE ${COMPILE_DEFS})
 
 # run-sparql
 add_executable(run-sparql run-sparql.cpp)
-target_link_libraries(run-sparql PUBLIC ${LIBS} ${COMMON_LIBS} gengodb)
+target_link_libraries(run-sparql PUBLIC ${LIBS} ${COMMON_LIBS} gengodb MLIRSPARQLFrontend)
 set_target_properties(run-sparql PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(run-sparql PRIVATE ${COMPILE_DEFS})
 
 # sparql-to-mlir
 add_executable(sparql-to-mlir sparql-to-mlir.cpp)
-target_link_libraries(sparql-to-mlir PUBLIC ${LIBS} ${COMMON_LIBS} gengodb)
+target_link_libraries(sparql-to-mlir PUBLIC ${LIBS} ${COMMON_LIBS} gengodb MLIRSPARQLFrontend)
 set_target_properties(sparql-to-mlir PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(sparql-to-mlir PRIVATE ${COMPILE_DEFS})
+
+# sparql-parse: dump the AST of the new (flex/bison) SPARQL parser
+add_executable(sparql-parse _sparql-parse.cpp)
+target_link_libraries(sparql-parse PRIVATE MLIRSPARQLFrontend)
+set_target_properties(sparql-parse PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 # sparql-endpoint
 find_package(Threads REQUIRED)
 add_executable(sparql-endpoint sparql-endpoint.cpp)
-target_link_libraries(sparql-endpoint PRIVATE ${COMMON_LIBS} gengodb Boost::headers Boost::system Threads::Threads)
+target_link_libraries(sparql-endpoint PRIVATE ${COMMON_LIBS} gengodb MLIRSPARQLFrontend Boost::headers Boost::system Threads::Threads)
 set_target_properties(sparql-endpoint PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(sparql-endpoint PRIVATE ${COMPILE_DEFS})

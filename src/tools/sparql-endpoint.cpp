@@ -19,7 +19,7 @@
 #include "lingodb/scheduler/Scheduler.h"
 #include "lingodb/utility/Setting.h"
 
-#include "gengodb/compiler/frontend/SparqlErrors.h"
+#include "gengodb/compiler/frontend/sparql/frontend_error.h"
 #include "gengodb/execution/SparqlEngine.h"
 
 #include <boost/asio.hpp>
@@ -451,7 +451,7 @@ http::response<http::string_body> handleQueryRoute(EngineFacade& engine, const h
       });
       ResultFormat fmt = negotiateFormat(std::string(req[http::field::accept]));
       return makeResponse(http::status::ok, contentTypeFor(fmt), serialize(fmt, result));
-   } catch (const sparql::UnsupportedFeatureError& e) {
+   } catch (const gengodb::sparql::SparqlUnsupportedError& e) {
       return makeResponse(http::status::not_implemented, "text/plain", std::string("Not implemented: ") + e.what() + "\n");
    } catch (const std::exception& e) {
       return makeResponse(http::status::bad_request, "text/plain", std::string("Error: ") + e.what() + "\n");

@@ -1,0 +1,13 @@
+PREFIX ex: <http://example.org/>
+
+SELECT ?who ?cup ?x ?size
+WHERE {
+    GRAPH <file://resources/ttl/coffee/coffee.ttl#rdf> {
+        {
+            ?who ex:cup ?cup .
+            OPTIONAL { ?cup ex:size ?size . }
+            FILTER(!BOUND(?size))
+        }
+        ?x ex:size ?size .
+    }
+}
