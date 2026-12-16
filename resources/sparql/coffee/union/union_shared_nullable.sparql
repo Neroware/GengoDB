@@ -1,0 +1,11 @@
+PREFIX ex: <http://example.org/>
+
+# ?cup is bound by one branch only and ?s may be unbound on both sides of the join
+SELECT ?p ?cup ?s ?x
+WHERE {
+    GRAPH <file://resources/ttl/coffee/coffee.ttl#rdf> {
+        ?p ex:cup ?cup .
+        OPTIONAL { ?cup ex:size ?s }
+        { ?cup ex:drinks ?x } UNION { ?p ex:age ?s }
+    }
+}
