@@ -10,6 +10,7 @@ add_mlir_dialect_library(MLIRGPM
         Transforms/BindingColumnTransformer.cpp
         Transforms/AttachMetaData.cpp
         Transforms/Passes.cpp
+        Transforms/PatternTree.cpp
         ADDITIONAL_HEADER_DIRS
         ../../../../../include/gengodb/compiler/Dialect/GPM
 
