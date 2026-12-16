@@ -3,7 +3,9 @@
 #include "lingodb/execution/Execution.h"
 #include "lingodb/scheduler/Scheduler.h"
 
-#include "gengodb/compiler/frontend/SparqlMLIRTranslator.h"
+#include "gengodb/compiler/frontend/sparql/frontend_error.h"
+#include "gengodb/compiler/frontend/sparql/sparql_analyzer.h"
+#include "gengodb/compiler/frontend/sparql/sparql_mlir_translator.h"
 
 #include "gengodb/catalog/CreateRdfGraphDef.h"
 #include "gengodb/catalog/GraphCatalogEntry.h"
@@ -125,8 +127,8 @@ void handleLoad(EngineState& state, const std::string& sourceIri, const std::str
    if (sourceIri.rfind("file://", 0) != 0)
       throw std::runtime_error("LOAD: only file:// source IRIs are supported for now: <" + sourceIri + ">");
 
-   std::string name = uriAlias(graphIri);
-   std::string filename = uriAlias(sourceIri);
+   std::string name = gengodb::sparql::uriAlias(graphIri);
+   std::string filename = gengodb::sparql::uriAlias(sourceIri);
 
    std::string expectedPath = state.dbDir + filename + ttlExt;
    if (!fs::exists(expectedPath))
@@ -230,8 +232,8 @@ std::shared_ptr<lingodb::execution::Error> handleQuery(
    bool throwOnError) {
    std::string mlirText;
    try {
-      mlirText = translateSparqlToMLIRString(stmt, defaultGraphOverride.value_or(state.defaultGraph));
-   } catch (const sparql::UnsupportedFeatureError& e) {
+      mlirText = gengodb::sparql::translateSparqlToGpmString(stmt, defaultGraphOverride.value_or(state.defaultGraph));
+   } catch (const gengodb::sparql::SparqlUnsupportedError& e) {
       if (throwOnError) throw;
       std::cerr << "Error translating SPARQL: " << e.what() << std::endl;
       return nullptr;
