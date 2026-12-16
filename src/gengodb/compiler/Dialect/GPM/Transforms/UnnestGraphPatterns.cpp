@@ -1,6 +1,6 @@
 #include "gengodb/compiler/Dialect/GPM/Transforms/Passes.h"
 
-#include "gengodb/compiler/Dialect/GPM/Transforms/PatternTree.h"
+#include "gengodb/compiler/Dialect/GPM/Transforms/UnnestGraphPatterns.h"
 #include "gengodb/compiler/Dialect/GPM/IR/GPMDialect.h"
 #include "gengodb/compiler/Dialect/GPM/IR/GPMOps.h"
 #include "gengodb/compiler/Dialect/GPM/Transforms/BindingColumnTransformer.h"
@@ -28,12 +28,8 @@ using namespace gengodb::compiler::dialect;
 using namespace lingodb::compiler::dialect;
 using gpm::detail::Variable;
 using Column = const tuples::Column*;
-using Schema = llvm::MapVector<Variable, Column>;
-
-struct Relation {
-   mlir::Value stream;
-   Schema schema;
-};
+using gpm::detail::Relation;
+using gpm::detail::Schema;
 
 template <class... Ts>
 struct Overloaded : Ts... {
@@ -99,7 +95,7 @@ Column mergeColumn(mlir::OpBuilder& builder, Variable variable, Column leftColum
    merges.push_back(def);
    return &def.getColumn();
 }
-Relation createJoin(mlir::OpBuilder& builder, mlir::Location loc, std::optional<Relation> left, Relation right) {
+Relation insertJoin(mlir::OpBuilder& builder, mlir::Location loc, std::optional<Relation> left, Relation right) {
    if (!left) return right;
    auto joinOp = builder.create<relalg::InnerJoinOp>(loc, tuples::TupleStreamType::get(builder.getContext()), left->stream, right.stream);
    joinOp.initPredicate();
@@ -117,7 +113,195 @@ Relation createJoin(mlir::OpBuilder& builder, mlir::Location loc, std::optional<
    if (!merges.empty()) joinOp->setAttr(gpm::kMergedColumnsAttr, builder.getArrayAttr(merges));
    return result;
 }
-Relation unnestLeaf(mlir::OpBuilder& builder, const gpm::detail::Leaf& leaf) {
+mlir::Value mergeValues(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value preferred, mlir::Value other) {
+   if (other.getType() != preferred.getType()) other = builder.create<db::AsNullableOp>(loc, preferred.getType(), other);
+   mlir::Value isNull = builder.create<db::IsNullOp>(loc, preferred);
+   auto ifOp = builder.create<mlir::scf::IfOp>(
+      loc, isNull, [&](mlir::OpBuilder& thenBuilder, mlir::Location l) { thenBuilder.create<mlir::scf::YieldOp>(l, other); },
+      [&](mlir::OpBuilder& elseBuilder, mlir::Location l) { elseBuilder.create<mlir::scf::YieldOp>(l, preferred); });
+   return ifOp.getResult(0);
+}
+mlir::LogicalResult replaceRead(tuples::GetColumnOp read, mlir::Value value) {
+   mlir::Type expected = read.getType();
+   if (value.getType() != expected && !isBindingPlaceholder(expected)) {
+      if (!mlir::isa<db::NullableType>(expected) || mlir::isa<db::NullableType>(value.getType())) {
+         return read.emitOpError("cannot read a column of type ") << value.getType() << " as " << expected;
+      }
+      mlir::OpBuilder builder(read);
+      value = builder.create<db::AsNullableOp>(read.getLoc(), expected, value);
+   }
+   read.getResult().replaceAllUsesWith(value);
+   read.erase();
+   return mlir::success();
+}
+mlir::LogicalResult rebindReads(mlir::Region& expression, const Schema& schema, const Schema* fallback = nullptr) {
+   auto& columns = expression.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   llvm::SmallVector<tuples::GetColumnOp> reads;
+   expression.walk([&](tuples::GetColumnOp read) { reads.push_back(read); });
+   for (auto read : reads) {
+      Variable variable = &read.getAttr().getColumn();
+      Column column = schema.lookup(variable);
+      Column fallbackColumn = fallback ? fallback->lookup(variable) : nullptr;
+      if (!column && !fallbackColumn) {
+         return read.emitOpError("reads variable ?") << columns.getName(variable).second << ", which is not bound by the graph pattern at this point";
+      }
+      mlir::OpBuilder builder(read);
+      auto readColumn = [&](Column c) -> mlir::Value { return builder.create<tuples::GetColumnOp>(read.getLoc(), c->type, columns.createRef(c), read.getTuple()); };
+      mlir::Value value;
+      if (column && fallbackColumn && isNullable(column)) {
+         value = mergeValues(builder, read.getLoc(), readColumn(column), readColumn(fallbackColumn));
+      } else {
+         value = readColumn(column ? column : fallbackColumn);
+      }
+      if (mlir::failed(replaceRead(read, value))) return mlir::failure();
+   }
+   return mlir::success();
+}
+mlir::FailureOr<Relation> insertLeftJoin(mlir::OpBuilder& builder, mlir::Location loc, Relation left, Relation right, llvm::ArrayRef<gpm::FilterOp> condition) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   auto joinOp = builder.create<relalg::OuterJoinOp>(loc, tuples::TupleStreamType::get(builder.getContext()), left.stream, right.stream, builder.getArrayAttr({}));
+   joinOp.initPredicate();
+   Relation result{joinOp.getResult(), left.schema};
+   std::string padScope = columns.getUniqueScope("optional");
+   llvm::SmallVector<mlir::Attribute> padding, merges;
+   auto pad = [&](Variable variable, Column rightColumn) {
+      auto def = columns.createDef(padScope, columns.getName(variable).second, builder.getArrayAttr({columns.createRef(rightColumn)}));
+      def.getColumn().type = getBindingType(builder.getContext(), true);
+      padding.push_back(def);
+      return &def.getColumn();
+   };
+   for (auto [variable, rightColumn] : right.schema) {
+      Column leftColumn = left.schema.lookup(variable);
+      if (!leftColumn) {
+         result.schema[variable] = pad(variable, rightColumn);
+         continue;
+      }
+      attachJoinKey(builder, loc, joinOp, leftColumn, rightColumn);
+      if (isNullable(leftColumn)) result.schema[variable] = mergeColumn(builder, variable, leftColumn, pad(variable, rightColumn), merges);
+   }
+   for (auto filter : condition) {
+      auto& body = filter.getPredicate();
+      if (mlir::failed(rebindReads(body, left.schema, &right.schema))) return mlir::failure();
+      joinOp.addPredicate([&](mlir::Value tuple, mlir::OpBuilder& predicateBuilder) {
+         mlir::IRMapping mapping;
+         mapping.map(body.getArgument(0), tuple);
+         for (auto& op : body.front().without_terminator()) predicateBuilder.clone(op, mapping);
+         return mapping.lookup(body.front().getTerminator()->getOperand(0));
+      });
+   }
+   joinOp.setMappingAttr(builder.getArrayAttr(padding));
+   if (!merges.empty()) joinOp->setAttr(gpm::kMergedColumnsAttr, builder.getArrayAttr(merges));
+   return result;
+}
+Relation insertUnion(mlir::OpBuilder& builder, mlir::Location loc, Relation left, Relation right) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   llvm::SetVector<Variable> variables;
+   for (auto [variable, column] : left.schema) variables.insert(variable);
+   for (auto [variable, column] : right.schema) variables.insert(variable);
+   auto source = [&](Column column) -> mlir::Attribute {
+      return column ? static_cast<mlir::Attribute>(columns.createRef(column)) : static_cast<mlir::Attribute>(builder.getUnitAttr());
+   };
+   std::string scope = columns.getUniqueScope("union");
+   Schema schema;
+   llvm::SmallVector<mlir::Attribute> mapping;
+   for (Variable variable : variables) {
+      Column leftColumn = left.schema.lookup(variable);
+      Column rightColumn = right.schema.lookup(variable);
+      bool nullable = !leftColumn || !rightColumn || isNullable(leftColumn) || isNullable(rightColumn);
+      auto def = columns.createDef(scope, columns.getName(variable).second, builder.getArrayAttr({source(leftColumn), source(rightColumn)}));
+      def.getColumn().type = getBindingType(builder.getContext(), nullable);
+      mapping.push_back(def);
+      schema[variable] = &def.getColumn();
+   }
+   auto semantic = relalg::SetSemanticAttr::get(builder.getContext(), relalg::SetSemantic::all);
+   mlir::Value stream = builder.create<relalg::UnionOp>(loc, semantic, left.stream, right.stream, builder.getArrayAttr(mapping));
+   return {stream, std::move(schema)};
+}
+mlir::FailureOr<Relation> insertSelection(mlir::OpBuilder& builder, Relation input, const gpm::detail::Filter& filter) {
+   auto selection = builder.create<relalg::SelectionOp>(filter.op.getLoc(), tuples::TupleStreamType::get(builder.getContext()), input.stream);
+   selection.getPredicate().takeBody(filter.op.getPredicate());
+   if (mlir::failed(rebindReads(selection.getPredicate(), input.schema))) return mlir::failure();
+   return Relation{selection.getResult(), std::move(input.schema)};
+}
+mlir::FailureOr<Relation> insertMap(mlir::OpBuilder& builder, Relation input, const gpm::detail::Extend& extend) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   Column target = createColumn(columns.getUniqueScope("bind"), columns.getName(extend.target).second, getBindingType(builder.getContext(), true));
+   auto map = builder.create<relalg::MapOp>(extend.op.getLoc(), tuples::TupleStreamType::get(builder.getContext()), input.stream, builder.getArrayAttr({columns.createDef(target)}));
+   map.getPredicate().takeBody(extend.op.getExpression());
+   map->setAttr(gpm::kBindAttr, builder.getUnitAttr());
+   if (mlir::failed(rebindReads(map.getPredicate(), input.schema))) return mlir::failure();
+   Relation result{map.getResult(), std::move(input.schema)};
+   result.schema[extend.target] = target;
+   return result;
+}
+llvm::SmallVector<mlir::Value> findRoots(mlir::ModuleOp module) {
+   llvm::SetVector<mlir::Value> roots;
+   module->walk([&](mlir::Operation* op) {
+      if (mlir::isa<gpm::GPMDialect>(op->getDialect()) || op->getParentOfType<gpm::GraphPatternOp>()) return;
+      for (mlir::Value operand : op->getOperands()) {
+         if (isPatternOp(operand.getDefiningOp())) roots.insert(operand);
+      }
+   });
+   return roots.takeVector();
+}
+void eraseUnusedPatternOps(mlir::ModuleOp module) {
+   for (bool erased = true; erased;) {
+      llvm::SmallVector<mlir::Operation*> unused;
+      module->walk([&](mlir::Operation* op) {
+         if (mlir::isa<gpm::GPMDialect>(op->getDialect()) && op->getNumResults() == 1 && op->use_empty() && !op->getParentOfType<gpm::GraphPatternOp>()) {
+            unused.push_back(op);
+         }
+      });
+      for (auto* op : unused) op->erase();
+      erased = !unused.empty();
+   }
+}
+mlir::LogicalResult rebindReaders(mlir::ModuleOp module, const gpm::detail::Pattern& pattern, const Schema& schema) {
+   auto& columns = module->getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   gpm::ColumnMapper finalColumns;
+   for (auto [variable, column] : schema) finalColumns[variable] = column;
+   gpm::BindingColumnTransformer transformer(module->getContext());
+   bool failed = false;
+   module->walk([&](mlir::Operation* op) {
+      transformer.remapColumnsOf(op, finalColumns);
+      if (auto read = mlir::dyn_cast<tuples::GetColumnOp>(op)) {
+         if (read.getType() != read.getAttr().getColumn().type && isBindingPlaceholder(read.getType())) read.getResult().setType(read.getAttr().getColumn().type);
+      }
+      op->getAttrDictionary().walk([&](tuples::ColumnRefAttr ref) {
+         if (pattern.variables.contains(&ref.getColumn()) && !finalColumns.count(&ref.getColumn())) {
+            op->emitOpError("reads variable ?") << columns.getName(&ref.getColumn()).second << ", which the graph pattern does not bind";
+            failed = true;
+         }
+      });
+   });
+   return mlir::failure(failed);
+}
+void resolveRelationalInput(mlir::ModuleOp module) {
+   auto* ctxt = module->getContext();
+   auto& columns = ctxt->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   auto resolve = [&](mlir::Type type) -> mlir::Type {
+      return isBindingPlaceholder(type) ? getBindingType(ctxt, mlir::isa<db::NullableType>(type)) : type;
+   };
+   module->walk([&](mlir::Operation* op) {
+      op->getAttrDictionary().walk([&](tuples::ColumnDefAttr def) {
+         if (def.getColumn().type) def.getColumn().type = resolve(def.getColumn().type);
+      });
+      if (auto read = mlir::dyn_cast<tuples::GetColumnOp>(op)) read.getResult().setType(resolve(read.getType()));
+      if (!mlir::isa<gpm::TriplePatternOp, gpm::PathOp>(op)) return;
+      for (auto name : {"s", "p", "o"}) {
+         auto term = op->getAttrOfType<gpm::VariableTermAttr>(name);
+         if (term && term.getProducedBinding() && term.getProducedBinding().getFromExisting()) {
+            op->setAttr(name, gpm::VariableTermAttr::get(ctxt, columns.createDef(&term.getProducedBinding().getColumn())));
+         }
+      }
+   });
+}
+
+} // namespace
+
+namespace gengodb::compiler::dialect::gpm::detail {
+
+Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf) {
    auto loc = leaf.op->getLoc();
    auto ctxt = builder.getContext();
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
@@ -148,49 +332,77 @@ Relation unnestLeaf(mlir::OpBuilder& builder, const gpm::detail::Leaf& leaf) {
    }
    return {stream, std::move(schema)};
 }
-mlir::LogicalResult unnestGroup(mlir::OpBuilder& builder, const gpm::detail::Group& group, Relation& res) {
-   mlir::LogicalResult succeeded = mlir::success();
+mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern) {
    std::optional<Relation> result;
+   for (auto [branch, renaming] : llvm::zip(unionPattern.branches, unionPattern.renamings)) {
+      auto translated = unnestGroup(builder, branch);
+      if (mlir::failed(translated)) return mlir::failure();
+      Relation renamed{translated->stream, {}};
+      for (auto [variable, column] : translated->schema) {
+         auto it = renaming.find(variable);
+         renamed.schema[it != renaming.end() ? it->second : variable] = column;
+      }
+      result = result ? insertUnion(builder, unionPattern.loc, std::move(*result), std::move(renamed)) : std::move(renamed);
+   }
+   return std::move(*result);
+}
+mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group) {
+   std::optional<Relation> result;
+   auto join = [&](mlir::FailureOr<Relation> right, mlir::Location loc) -> mlir::LogicalResult {
+      if (mlir::failed(right)) return mlir::failure();
+      result = insertJoin(builder, loc, std::move(result), std::move(*right));
+      return mlir::success();
+   };
+   auto replace = [&](mlir::FailureOr<Relation> next) -> mlir::LogicalResult {
+      if (mlir::failed(next)) return mlir::failure();
+      result = std::move(*next);
+      return mlir::success();
+   };
    for (const auto& element : group.elements) {
-      std::visit(Overloaded{
-         [&](const gpm::detail::Leaf& leaf) { result = createJoin(builder, leaf.op->getLoc(), std::move(result), unnestLeaf(builder, leaf)); },
-         [&](const gpm::detail::Group& sub) { },
-         [&](const gpm::detail::Union& unionPattern) { },
-         [&](const gpm::detail::Optional& optional) { },
-         [&](const gpm::detail::Filter& filter) { },
-         [&](const gpm::detail::Extend& extend) { },
+      mlir::LogicalResult status = std::visit(Overloaded{
+         [&](const Leaf& leaf) { return join(unnestLeaf(builder, leaf), leaf.op->getLoc()); },
+         [&](const Group& sub) { return join(unnestGroup(builder, sub), sub.loc); },
+         [&](const Union& unionPattern) { return join(unnestUnion(builder, unionPattern), unionPattern.loc); },
+         [&](const Optional& optional) {
+            Relation left = orUnit(builder, optional.loc, std::move(result));
+            auto body = unnestGroup(builder, optional.body);
+            if (mlir::failed(body)) return mlir::failure();
+            return replace(insertLeftJoin(builder, optional.loc, std::move(left), std::move(*body), optional.condition));
+         },
+         [&](const Filter& filter) { return replace(insertSelection(builder, orUnit(builder, filter.op.getLoc(), std::move(result)), filter)); },
+         [&](const Extend& extend) { return replace(insertMap(builder, orUnit(builder, extend.op.getLoc(), std::move(result)), extend)); },
       },
       element.node);
+      if (mlir::failed(status)) return mlir::failure();
    }
-   result = orUnit(builder, group.loc, std::move(result));
-   if (succeeded.succeeded()) {
-      res = *result;
-      return mlir::success();
-   }
-   return mlir::failure();
+   return orUnit(builder, group.loc, std::move(result));
 }
+
+} // namespace gengodb::compiler::dialect::gpm::detail
+
+namespace {
 
 mlir::LogicalResult unnest(mlir::Value root) {
    mlir::Operation* rootOp = root.getDefiningOp();
    if (llvm::any_of(root.getUsers(), [](mlir::Operation* user) { return mlir::isa<gpm::GPMDialect>(user->getDialect()); })) {
       return rootOp->emitOpError("result is read both by graph patterns and by relational operators");
    }
-   auto pattern = gpm::detail::readPattern(root);
+   auto pattern = gengodb::compiler::dialect::gpm::detail::readPattern(root);
    if (mlir::failed(pattern)) return mlir::failure();
 
    LLVM_DEBUG({
       llvm::dbgs() << "gpm-unnest-patterns: pattern tree\n";
-      gpm::detail::print(pattern->root, llvm::dbgs(), 1);
+      print(pattern->root, llvm::dbgs(), 1);
    });
 
    mlir::OpBuilder builder(rootOp);
-   Relation result;
-   if (unnestGroup(builder, pattern->root, result).failed()) 
-      return mlir::failure();
+   auto result = unnestGroup(builder, pattern->root);
+   if (mlir::failed(result)) return mlir::failure();
 
-   root.replaceAllUsesWith(result.stream);
-   // eraseUnusedPatternOps();
-   // return rebindReaders(*pattern, result.schema);
+   auto module = rootOp->getParentOfType<mlir::ModuleOp>();
+   root.replaceAllUsesWith(result->stream);
+   eraseUnusedPatternOps(module);
+   return rebindReaders(module, *pattern, result->schema);
 }
 
 class UnnestGraphPatternsPass : public mlir::PassWrapper<UnnestGraphPatternsPass, mlir::OperationPass<mlir::ModuleOp>> {
@@ -204,7 +416,10 @@ class UnnestGraphPatternsPass : public mlir::PassWrapper<UnnestGraphPatternsPass
    }
 
    void runOnOperation() override {
-
+      for (mlir::Value root : findRoots(getOperation())) {
+         if (mlir::failed(unnest(root))) return signalPassFailure();
+      }
+      resolveRelationalInput(getOperation());
    }
 };
 
