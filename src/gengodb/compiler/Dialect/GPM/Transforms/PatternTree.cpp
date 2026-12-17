@@ -9,7 +9,7 @@
 
 #include <utility>
 
-namespace gengodb::compiler::dialect::gpm::detail {
+namespace gengodb::compiler::dialect::gpm::unnest {
 namespace {
 using namespace lingodb::compiler::dialect;
 bool isPatternOp(mlir::Operation* op) {

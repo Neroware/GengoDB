@@ -26,10 +26,10 @@
 namespace {
 using namespace gengodb::compiler::dialect;
 using namespace lingodb::compiler::dialect;
-using gpm::detail::Variable;
+using gpm::unnest::Variable;
 using Column = const tuples::Column*;
-using gpm::detail::Relation;
-using gpm::detail::Schema;
+using gpm::unnest::Relation;
+using gpm::unnest::Schema;
 
 template <class... Ts>
 struct Overloaded : Ts... {
@@ -217,13 +217,13 @@ Relation insertUnion(mlir::OpBuilder& builder, mlir::Location loc, Relation left
    mlir::Value stream = builder.create<relalg::UnionOp>(loc, semantic, left.stream, right.stream, builder.getArrayAttr(mapping));
    return {stream, std::move(schema)};
 }
-mlir::FailureOr<Relation> insertSelection(mlir::OpBuilder& builder, Relation input, const gpm::detail::Filter& filter) {
+mlir::FailureOr<Relation> insertSelection(mlir::OpBuilder& builder, Relation input, const gpm::unnest::Filter& filter) {
    auto selection = builder.create<relalg::SelectionOp>(filter.op.getLoc(), tuples::TupleStreamType::get(builder.getContext()), input.stream);
    selection.getPredicate().takeBody(filter.op.getPredicate());
    if (mlir::failed(rebindReads(selection.getPredicate(), input.schema))) return mlir::failure();
    return Relation{selection.getResult(), std::move(input.schema)};
 }
-mlir::FailureOr<Relation> insertMap(mlir::OpBuilder& builder, Relation input, const gpm::detail::Extend& extend) {
+mlir::FailureOr<Relation> insertMap(mlir::OpBuilder& builder, Relation input, const gpm::unnest::Extend& extend) {
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
    Column target = createColumn(columns.getUniqueScope("bind"), columns.getName(extend.target).second, getBindingType(builder.getContext(), true));
    auto map = builder.create<relalg::MapOp>(extend.op.getLoc(), tuples::TupleStreamType::get(builder.getContext()), input.stream, builder.getArrayAttr({columns.createDef(target)}));
@@ -256,7 +256,7 @@ void eraseUnusedPatternOps(mlir::ModuleOp module) {
       erased = !unused.empty();
    }
 }
-mlir::LogicalResult rebindReaders(mlir::ModuleOp module, const gpm::detail::Pattern& pattern, const Schema& schema) {
+mlir::LogicalResult rebindReaders(mlir::ModuleOp module, const gpm::unnest::Pattern& pattern, const Schema& schema) {
    auto& columns = module->getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
    gpm::ColumnMapper finalColumns;
    for (auto [variable, column] : schema) finalColumns[variable] = column;
@@ -299,7 +299,7 @@ void resolveRelationalInput(mlir::ModuleOp module) {
 
 } // namespace
 
-namespace gengodb::compiler::dialect::gpm::detail {
+namespace gengodb::compiler::dialect::gpm::unnest {
 
 Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf) {
    auto loc = leaf.op->getLoc();
@@ -378,7 +378,7 @@ mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& gro
    return orUnit(builder, group.loc, std::move(result));
 }
 
-} // namespace gengodb::compiler::dialect::gpm::detail
+} // namespace gengodb::compiler::dialect::gpm::unnest
 
 namespace {
 
@@ -387,7 +387,7 @@ mlir::LogicalResult unnest(mlir::Value root) {
    if (llvm::any_of(root.getUsers(), [](mlir::Operation* user) { return mlir::isa<gpm::GPMDialect>(user->getDialect()); })) {
       return rootOp->emitOpError("result is read both by graph patterns and by relational operators");
    }
-   auto pattern = gengodb::compiler::dialect::gpm::detail::readPattern(root);
+   auto pattern = gengodb::compiler::dialect::gpm::unnest::readPattern(root);
    if (mlir::failed(pattern)) return mlir::failure();
 
    LLVM_DEBUG({

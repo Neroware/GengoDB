@@ -14,7 +14,7 @@
 #include <variant>
 #include <vector>
 
-namespace gengodb::compiler::dialect::gpm::detail {
+namespace gengodb::compiler::dialect::gpm::unnest {
 
 using Variable = const lingodb::compiler::dialect::tuples::Column*;
 using VariableRenaming = llvm::DenseMap<Variable, Variable>;
@@ -69,6 +69,6 @@ struct Pattern {
 mlir::FailureOr<Pattern> readPattern(mlir::Value root);
 void print(const Group& group, llvm::raw_ostream& os, unsigned indent = 0);
 
-} // namespace gengodb::compiler::dialect::gpm::detail
+} // namespace gengodb::compiler::dialect::gpm::unnest
 
 #endif // GENGODB_COMPILER_DIALECT_GPM_TRANSFORMS_UNNESTPATTERNTREE_H
