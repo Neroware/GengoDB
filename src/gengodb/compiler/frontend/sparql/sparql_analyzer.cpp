@@ -456,6 +456,10 @@ std::shared_ptr<ast::BoundGroup> SparqlAnalyzer::analyzeGroup(const ast::GroupGr
                 result->elements.push_back(std::move(sub));
                 break;
             }
+            case ast::GraphPatternType::TRUTH: {
+                // TODO
+                break;
+            }
             case ast::GraphPatternType::UNION:
                 result->elements.push_back(analyzeUnion(as<ast::UnionGraphPattern>(*element)));
                 break;
