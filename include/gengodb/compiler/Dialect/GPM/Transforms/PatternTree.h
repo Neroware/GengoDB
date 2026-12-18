@@ -11,6 +11,7 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -57,8 +58,17 @@ struct Union {
    std::vector<VariableRenaming> renamings; // one per branch
 };
 
+struct Fuzzy {
+   mlir::Location loc;
+   Group body;
+   gpm::TNorm norm;
+   std::optional<gpm::Hedge> hedge;
+   std::optional<float> threshold;
+   Variable target = nullptr;
+};
+
 struct Element {
-   std::variant<Leaf, Filter, Extend, Group, Optional, Union> node;
+   std::variant<Leaf, Filter, Extend, Group, Optional, Union, Fuzzy> node;
 };
 
 struct Pattern {

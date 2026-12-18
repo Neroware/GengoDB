@@ -386,6 +386,7 @@ mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& gro
          [&](const Leaf& leaf) { return join(unnestLeaf(builder, leaf), leaf.op->getLoc()); },
          [&](const Group& sub) { return join(unnestGroup(builder, sub), sub.loc); },
          [&](const Union& unionPattern) { return join(unnestUnion(builder, unionPattern), unionPattern.loc); },
+         [&](const Fuzzy& fuzzy) { /* TODO return replace(unnestFuzzy(builder, fuzzy, std::move(result), norm)); */ return mlir::failure(); },
          [&](const Optional& optional) {
             Relation left = orUnit(builder, optional.loc, std::move(result));
             auto body = unnestGroup(builder, optional.body);
