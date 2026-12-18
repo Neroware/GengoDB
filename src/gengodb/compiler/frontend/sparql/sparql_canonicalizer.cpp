@@ -203,6 +203,7 @@ std::shared_ptr<ast::GroupGraphPattern> SparqlCanonicalizer::canonicalizeGroup(c
             case ast::GraphPatternType::TRUTH: {
                 const auto& truth = as<ast::TruthGraphPattern>(*element);
                 auto hedge = canonicalizeHedge(truth.hedge);
+                std::shared_ptr<ast::Term> tnorm = truth.tnorm ? resolve(*truth.tnorm) : nullptr;
                 if (!truth.target && truthDepth == 0) {
                     addSubGroup(canonicalizeGroup(*truth.pattern, graph, true));
                     break;
@@ -212,7 +213,7 @@ std::shared_ptr<ast::GroupGraphPattern> SparqlCanonicalizer::canonicalizeGroup(c
                 truthDepth--;
                 if (truthGroup->elements.empty()) throw SparqlUnsupportedError("empty TRUTH OF blocks are not supported", element->loc);
                 flushSegment();
-                result->elements.push_back(node<ast::TruthGraphPattern>(element->loc, truth.target, std::move(hedge), std::move(truthGroup)));
+                result->elements.push_back(node<ast::TruthGraphPattern>(element->loc, truth.target, std::move(hedge), std::move(tnorm), std::move(truthGroup)));
                 break;
             }
             case ast::GraphPatternType::BIND: {
@@ -475,6 +476,8 @@ bool isCanonicalGroup(const ast::GroupGraphPattern& group, bool insideTruth) {
             case ast::GraphPatternType::TRUTH: {
                 const auto& truth = as<ast::TruthGraphPattern>(*element);
                 if (!truth.target && !insideTruth)
+                    return false;
+                if (truth.tnorm && truth.tnorm->termType != ast::TermType::IRI)
                     return false;
                 if (truth.pattern->elements.empty() || !isCanonicalGroup(*truth.pattern, true) || (truth.hedge && !isCanonicalHedge(*truth.hedge)))
                     return false;

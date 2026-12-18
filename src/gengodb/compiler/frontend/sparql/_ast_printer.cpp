@@ -166,7 +166,7 @@ std::string dumpGraphPattern(const GraphPattern& pattern) {
       }
       case GraphPatternType::TRUTH: {
          const auto& truth = static_cast<const TruthGraphPattern&>(pattern);
-         return "(truth" + (truth.target ? " " + dumpTerm(*truth.target) : "") + (truth.hedge ? " " + dumpHedge(*truth.hedge) : "") + " " + dump(*truth.pattern) + ")";
+         return "(truth" + (truth.target ? " " + dumpTerm(*truth.target) : "") + (truth.hedge ? " " + dumpHedge(*truth.hedge) : "") + (truth.tnorm ? " (tnorm " + dumpTerm(*truth.tnorm) + ")" : "") + " " + dump(*truth.pattern) + ")";
       }
    }
    throw std::logic_error("dump: invalid GraphPatternType");

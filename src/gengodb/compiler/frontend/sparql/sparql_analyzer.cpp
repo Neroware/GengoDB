@@ -615,8 +615,14 @@ std::shared_ptr<ast::BoundTruth> SparqlAnalyzer::analyzeTruth(const ast::TruthGr
     auto result = std::make_shared<ast::BoundTruth>(truth.loc);
     if (truth.hedge) {
         if (truth.hedge->hedgeType == ast::HedgeType::CUSTOM)
-            throw SparqlUnsupportedError("hedge <" + static_cast<const ast::Iri&>(*truth.hedge->iri).iri + "> is not supported (builtin hedges: VERY, EXTREMELY, MORE_OR_LESS, NOT)", truth.hedge->loc);
+            throw SparqlUnsupportedError("hedge <" + static_cast<const ast::Iri&>(*truth.hedge->iri).iri + "> is not supported", truth.hedge->loc);
         result->hedge = truth.hedge->hedgeType;
+    }
+    if (truth.tnorm) {
+        const auto& iri = static_cast<const ast::Iri&>(*truth.tnorm).iri;
+        if (iri != ast::kProductTNormIri)
+            throw SparqlUnsupportedError("t-norm <" + iri + "> is not supported", truth.tnorm->loc);
+        result->tnorm = ast::TNormType::PRODUCT;
     }
 
     const ast::Variable* target = nullptr;

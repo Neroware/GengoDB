@@ -1,10 +1,11 @@
 PREFIX ex: <http://example.org/>
+PREFIX frdf: <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#>
 SELECT ?person ?drink ?truth
 {
     GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
         TRUTH ?truth OF {
             ?person ex:drinks ?drink .
-            FUZZY_NORM <https://example.org/product_norm>
+            FUZZY_TNORM frdf:ProductNorm
             ?person ex:type ex:Person .
         }
     }

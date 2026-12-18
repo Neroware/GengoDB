@@ -308,6 +308,7 @@ VERY                    { MAKE_KEYWORD(VERY); }
 EXTREMELY               { MAKE_KEYWORD(EXTREMELY); }
 MORE_OR_LESS            { MAKE_KEYWORD(MORE_OR_LESS); }
 NOT                     { MAKE_KEYWORD(NOT); }
+FUZZY_TNORM             { MAKE_KEYWORD(FUZZY_TNORM); }
 GROUP                   { MAKE_KEYWORD(GROUP); }
 BY                      { MAKE_KEYWORD(BY); }
 HAVING                  { MAKE_KEYWORD(HAVING); }

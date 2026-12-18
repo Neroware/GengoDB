@@ -29,7 +29,7 @@ std::string uriAlias(const std::string& uri);
  * - TRUTH ?t OF { P } binds the (hedged) truth degree of P to ?t, which must not be in scope yet and must not occur
  *   in P; TRUTH 0.5 OF { P } has a threshold in [0, 1] instead.
  *   TRUTH OF { P } has neither: its degree only contributes to the enclosing TRUTH OF block. The variables of P are visible in the enclosing
- *   group, FILTERs in P only see the variables of P. Only the builtin hedges are supported, and P must not contain
+ *   group, FILTERs in P only see the variables of P. Only the builtin hedges and the product t-norm (the default) are supported, and P must not contain
  *   property paths.
  * - Aggregation (SPARQL 1.1 §18.2.4.1) happens if there is a GROUP BY, a HAVING or an aggregate in SELECT or
  *   ORDER BY. Afterwards only the group keys and the aggregates are in scope: projecting another variable, or

@@ -109,6 +109,10 @@ class BoundUnion : public BoundPattern {
     std::vector<UnionMerge> merges;
 };
 
+enum class TNormType : uint8_t {
+    PRODUCT,
+};
+
 // TRUTH (?target | threshold)? OF hedge? { pattern }
 class BoundTruth : public BoundPattern {
     public:
@@ -117,6 +121,7 @@ class BoundTruth : public BoundPattern {
 
     std::shared_ptr<BoundGroup> pattern;
     std::optional<HedgeType> hedge;
+    TNormType tnorm = TNormType::PRODUCT;
     std::shared_ptr<VariableReference> target;
     std::optional<float> threshold;
 };
