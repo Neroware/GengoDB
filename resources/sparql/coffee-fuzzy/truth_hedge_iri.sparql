@@ -3,6 +3,6 @@ PREFIX ex: <http://example.org/>
 SELECT ?p ?t
 {
     GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
-        TRUTH ?t OF <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#VERY> { ?p ex:drinks ex:coffee . }
+        TRUTH ?t OF HEDGED(<https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#Very>) { ?p ex:drinks ex:coffee . }
     }
 }

@@ -39,7 +39,7 @@ namespace gengodb::sparql {
  * - FILTERs are moved to the end of their group (they constrain the whole group, SPARQL 1.1 §18.2.2.6),
  *   top-level conjunctions are split into one FILTER per conjunct.
  *
- * Hedges: HEDGE(<iri>) with the IRI of a builtin hedge (f:VERY, ...) becomes the builtin hedge, other hedge IRIs
+ * Hedges: HEDGED(<iri>) with the IRI of a builtin hedge (frdf:Very, ...) becomes the builtin hedge, other hedge IRIs
  * are only resolved.
  *
  * Constructs that the GPM translation does not support raise a SparqlUnsupportedError.

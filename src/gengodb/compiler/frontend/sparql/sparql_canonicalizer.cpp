@@ -71,10 +71,10 @@ std::optional<ast::HedgeType> builtinHedge(const std::string& iri) {
     const std::string fuzzyNamespace = ast::kFuzzyRdfNamespace;
     if (!iri.starts_with(fuzzyNamespace)) return std::nullopt;
     auto name = iri.substr(fuzzyNamespace.size());
-    if (name == "VERY") return ast::HedgeType::VERY;
-    if (name == "EXTREMELY") return ast::HedgeType::EXTREMELY;
-    if (name == "MORE_OR_LESS") return ast::HedgeType::MORE_OR_LESS;
-    if (name == "NOT") return ast::HedgeType::NOT;
+    if (name == "Very") return ast::HedgeType::VERY;
+    if (name == "Extremely") return ast::HedgeType::EXTREMELY;
+    if (name == "MoreOrLess") return ast::HedgeType::MORE_OR_LESS;
+    if (name == "Not") return ast::HedgeType::NOT;
     return std::nullopt;
 }
 bool usesAny(const ast::TriplePattern& triple, const std::set<std::string>& variables) {

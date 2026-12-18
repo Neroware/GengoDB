@@ -135,7 +135,7 @@
 
 %token <std::string> A SELECT WHERE PREFIX BASE DISTINCT REDUCED AS FROM NAMED DESCRIBE
 %token <std::string> OPTIONAL UNION GRAPH FILTER BIND
-%token <std::string> TRUTH OF HEDGE VERY EXTREMELY MORE_OR_LESS NOT FUZZY_TNORM
+%token <std::string> TRUTH OF HEDGED VERY EXTREMELY MORE_OR_LESS NOT FUZZY_TNORM
 %token <std::string> GROUP BY HAVING ORDER ASC DESC LIMIT OFFSET
 %token <std::string> TRUE FALSE
 %token <std::string> COUNT SUM MIN MAX AVG SAMPLE GROUP_CONCAT SEPARATOR
@@ -707,7 +707,7 @@ truth_target_opt:
     }
     ;
 
-// [T3] Hedge ::= 'VERY' | 'EXTREMELY' | 'MORE_OR_LESS' | 'NOT' | 'HEDGE' '(' iri ')'
+// [T3] Hedge ::= 'VERY' | 'EXTREMELY' | 'MORE_OR_LESS' | 'NOT' | 'HEDGED' '(' iri ')'
 hedge_opt:
     %empty
     {
@@ -729,7 +729,7 @@ hedge_opt:
     {
         $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::NOT, nullptr);
     }
-    | HEDGE LP iri RP
+    | HEDGED LP iri RP
     {
         $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::CUSTOM, std::move($3));
     }

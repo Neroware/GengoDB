@@ -303,7 +303,7 @@ FILTER                  { MAKE_KEYWORD(FILTER); }
 BIND                    { MAKE_KEYWORD(BIND); }
 TRUTH                   { MAKE_KEYWORD(TRUTH); }
 OF                      { MAKE_KEYWORD(OF); }
-HEDGE                   { MAKE_KEYWORD(HEDGE); }
+HEDGED                  { MAKE_KEYWORD(HEDGED); }
 VERY                    { MAKE_KEYWORD(VERY); }
 EXTREMELY               { MAKE_KEYWORD(EXTREMELY); }
 MORE_OR_LESS            { MAKE_KEYWORD(MORE_OR_LESS); }
