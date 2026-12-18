@@ -135,6 +135,7 @@
 
 %token <std::string> A SELECT WHERE PREFIX BASE DISTINCT REDUCED AS FROM NAMED DESCRIBE
 %token <std::string> OPTIONAL UNION GRAPH FILTER BIND
+%token <std::string> TRUTH OF HEDGE VERY EXTREMELY MORE_OR_LESS NOT
 %token <std::string> GROUP BY HAVING ORDER ASC DESC LIMIT OFFSET
 %token <std::string> TRUE FALSE
 %token <std::string> COUNT SUM MIN MAX AVG SAMPLE GROUP_CONCAT SEPARATOR
@@ -163,7 +164,9 @@
 %type <uint64_t> limit_clause offset_clause
 
 %type <std::shared_ptr<ast::TriplesBlock>> triples_block triples_block_opt
-%type <std::shared_ptr<ast::GraphPattern>> graph_pattern_not_triples group_or_union_graph_pattern optional_graph_pattern graph_graph_pattern filter bind
+%type <std::shared_ptr<ast::GraphPattern>> graph_pattern_not_triples group_or_union_graph_pattern optional_graph_pattern graph_graph_pattern truth_graph_pattern filter bind
+%type <std::shared_ptr<ast::Term>> truth_target
+%type <std::shared_ptr<ast::Hedge>> hedge_opt
 %type <std::vector<std::shared_ptr<ast::GroupGraphPattern>>> union_branch_list
 %type <std::vector<std::shared_ptr<ast::TriplePattern>>> triples_same_subject_path property_list_path_not_empty
 %type <std::shared_ptr<ast::PropertyPath>> verb_path_or_simple path path_alternative path_sequence path_elt_or_inverse path_elt path_primary
@@ -633,6 +636,7 @@ triples_block:
 
 // [56] GraphPatternNotTriples ::= GroupOrUnionGraphPattern | OptionalGraphPattern | MinusGraphPattern | GraphGraphPattern
 //                                | ServiceGraphPattern | Filter | Bind | InlineData
+//                                | TruthGraphPattern (fuzzy extension, [T1])
 graph_pattern_not_triples:
     group_or_union_graph_pattern
     {
@@ -643,6 +647,10 @@ graph_pattern_not_triples:
         $$ = std::move($1);
     }
     | graph_graph_pattern
+    {
+        $$ = std::move($1);
+    }
+    | truth_graph_pattern
     {
         $$ = std::move($1);
     }
@@ -669,6 +677,55 @@ graph_graph_pattern:
     GRAPH var_or_iri group_graph_pattern
     {
         $$ = mkNode<ast::GraphGraphPattern>(@$, std::move($2), std::move($3));
+    }
+    ;
+
+// Fuzzy extension (not part of SPARQL 1.1):
+// [T1] TruthGraphPattern ::= 'TRUTH' TruthTarget 'OF' Hedge? GroupGraphPattern
+truth_graph_pattern:
+    TRUTH truth_target OF hedge_opt group_graph_pattern
+    {
+        $$ = mkNode<ast::TruthGraphPattern>(@$, std::move($2), std::move($4), std::move($5));
+    }
+    ;
+
+// [T2] TruthTarget ::= Var | NumericLiteralUnsigned
+truth_target:
+    var
+    {
+        $$ = std::move($1);
+    }
+    | numeric_literal_unsigned
+    {
+        $$ = std::move($1);
+    }
+    ;
+
+// [T3] Hedge ::= 'VERY' | 'EXTREMELY' | 'MORE_OR_LESS' | 'NOT' | 'HEDGE' '(' iri ')'
+hedge_opt:
+    %empty
+    {
+        $$ = nullptr;
+    }
+    | VERY
+    {
+        $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::VERY, nullptr);
+    }
+    | EXTREMELY
+    {
+        $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::EXTREMELY, nullptr);
+    }
+    | MORE_OR_LESS
+    {
+        $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::MORE_OR_LESS, nullptr);
+    }
+    | NOT
+    {
+        $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::NOT, nullptr);
+    }
+    | HEDGE LP iri RP
+    {
+        $$ = mkNode<ast::Hedge>(@$, ast::HedgeType::CUSTOM, std::move($3));
     }
     ;
 
