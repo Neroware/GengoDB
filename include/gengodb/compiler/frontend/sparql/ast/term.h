@@ -79,6 +79,7 @@ class Literal : public Term {
 };
 
 inline constexpr const char* kRdfTypeIri = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+inline constexpr const char* kFuzzyRdfNamespace = "https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#";
 
 } // namespace gengodb::sparql::ast
 

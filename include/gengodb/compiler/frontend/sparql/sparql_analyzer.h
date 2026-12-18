@@ -26,6 +26,11 @@ std::string uriAlias(const std::string& uri);
  * - FILTERs see the variables bound by their group, the FILTERs of an OPTIONAL group additionally those
  *   bound by the preceding elements of the enclosing group. BIND sees the preceding elements of its group.
  *   Variables that are not visible evaluate to the unbound term.
+ * - TRUTH ?t OF { P } binds the (hedged) truth degree of P to ?t, which must not be in scope yet and must not occur
+ *   in P; TRUTH 0.5 OF { P } has a threshold in [0, 1] instead.
+ *   TRUTH OF { P } has neither: its degree only contributes to the enclosing TRUTH OF block. The variables of P are visible in the enclosing
+ *   group, FILTERs in P only see the variables of P. Only the builtin hedges are supported, and P must not contain
+ *   property paths.
  * - Aggregation (SPARQL 1.1 §18.2.4.1) happens if there is a GROUP BY, a HAVING or an aggregate in SELECT or
  *   ORDER BY. Afterwards only the group keys and the aggregates are in scope: projecting another variable, or
  *   using it in a SELECT expression, is an error (§11.4). Every aggregate is replaced by a reference to its
@@ -56,6 +61,7 @@ class SparqlAnalyzer {
    std::shared_ptr<ast::BoundGroup> analyzeGroup(const ast::GroupGraphPattern& group, ast::GroupKind kind, const location& loc, std::set<std::string> outer);
    void analyzeTriple(const ast::TriplePattern& triple, ast::BoundGroup& group);
    std::shared_ptr<ast::BoundUnion> analyzeUnion(const ast::UnionGraphPattern& unionPattern);
+   std::shared_ptr<ast::BoundTruth> analyzeTruth(const ast::TruthGraphPattern& truth);
    std::shared_ptr<ast::BoundExtend> analyzeBind(const ast::BindPattern& bind);
    std::shared_ptr<ast::BoundFilter> analyzeFilter(const ast::FilterPattern& filter);
    ast::BoundTerm bindTerm(const ast::Term& term);
@@ -73,6 +79,7 @@ class SparqlAnalyzer {
    std::string variableScope;
    std::string aggregationScope;
    std::vector<GroupState> groups;
+   size_t truthDepth = 0;
    std::map<std::string, std::shared_ptr<ast::GraphReference>> graphsByIri;
    std::vector<std::shared_ptr<ast::GraphReference>> graphs;
 };

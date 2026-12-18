@@ -165,7 +165,7 @@
 
 %type <std::shared_ptr<ast::TriplesBlock>> triples_block triples_block_opt
 %type <std::shared_ptr<ast::GraphPattern>> graph_pattern_not_triples group_or_union_graph_pattern optional_graph_pattern graph_graph_pattern truth_graph_pattern filter bind
-%type <std::shared_ptr<ast::Term>> truth_target
+%type <std::shared_ptr<ast::Term>> truth_target_opt
 %type <std::shared_ptr<ast::Hedge>> hedge_opt
 %type <std::vector<std::shared_ptr<ast::GroupGraphPattern>>> union_branch_list
 %type <std::vector<std::shared_ptr<ast::TriplePattern>>> triples_same_subject_path property_list_path_not_empty
@@ -681,17 +681,21 @@ graph_graph_pattern:
     ;
 
 // Fuzzy extension (not part of SPARQL 1.1):
-// [T1] TruthGraphPattern ::= 'TRUTH' TruthTarget 'OF' Hedge? GroupGraphPattern
+// [T1] TruthGraphPattern ::= 'TRUTH' TruthTarget? 'OF' Hedge? GroupGraphPattern
 truth_graph_pattern:
-    TRUTH truth_target OF hedge_opt group_graph_pattern
+    TRUTH truth_target_opt OF hedge_opt group_graph_pattern
     {
         $$ = mkNode<ast::TruthGraphPattern>(@$, std::move($2), std::move($4), std::move($5));
     }
     ;
 
 // [T2] TruthTarget ::= Var | NumericLiteralUnsigned
-truth_target:
-    var
+truth_target_opt:
+    %empty
+    {
+        $$ = nullptr;
+    }
+    | var
     {
         $$ = std::move($1);
     }

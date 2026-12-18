@@ -22,20 +22,25 @@ namespace gengodb::sparql {
  * Group graph patterns are brought into the normal form
  *
  *    Group   := Segment* Filter*
- *    Segment := Triples? Sub* Barrier?        Sub := Group | Union        Barrier := Optional | Bind
+ *    Segment := Triples? Sub* Barrier?        Sub := Group | Union        Barrier := Optional | Bind | Truth
  *
  * - All triple patterns between two barriers are inner-joined with each other and the sub-patterns of the
  *   segment, so they are merged into one leading triples block (join is commutative and associative).
- *   Nothing moves across an OPTIONAL or BIND, whose semantics depend on the preceding elements. A triple
+ *   Nothing moves across an OPTIONAL, BIND or TRUTH OF, whose semantics depend on the preceding elements. A triple
  *   pattern is not moved in front of a sub-pattern that BINDs one of its variables either (the BIND has to
  *   define the variable): it starts a new segment instead.
  * - GRAPH <iri> { P } is removed: the triples of P carry their graph (TriplePattern::graph).
- * - A nested group without FILTER, OPTIONAL and BIND is inlined into its parent's segment.
+ * - A nested group without FILTER, OPTIONAL, BIND and TRUTH OF is inlined into its parent's segment.
  * - A group whose only element is a group is replaced by that group: { { P } } is { P } (except for the
  *   group of an OPTIONAL, whose FILTERs could otherwise see the variables of the enclosing group).
+ * - TRUTH OF hedge? { P } without a variable or threshold only contributes its degree to an enclosing TRUTH OF
+ *   block. Outside of such a block it has no effect and is replaced by the group { P }.
  * - Empty groups and OPTIONAL {} are removed (they are the identity of the join).
  * - FILTERs are moved to the end of their group (they constrain the whole group, SPARQL 1.1 §18.2.2.6),
  *   top-level conjunctions are split into one FILTER per conjunct.
+ *
+ * Hedges: HEDGE(<iri>) with the IRI of a builtin hedge (f:VERY, ...) becomes the builtin hedge, other hedge IRIs
+ * are only resolved.
  *
  * Constructs that the GPM translation does not support raise a SparqlUnsupportedError.
  */
@@ -49,11 +54,13 @@ class SparqlCanonicalizer {
    std::shared_ptr<ast::Term> canonicalizeTerm(const std::shared_ptr<ast::Term>& term);
    void canonicalizeExpression(ast::Expression& expression);
    void splitConjunction(const std::shared_ptr<ast::Expression>& expression, const location& loc, std::vector<std::shared_ptr<ast::GraphPattern>>& filters);
+   std::shared_ptr<ast::Hedge> canonicalizeHedge(const std::shared_ptr<ast::Hedge>& hedge);
    std::shared_ptr<ast::Iri> resolve(const ast::Term& term);
    void checkSupported(const ast::QueryNode& query);
 
    std::unique_ptr<TermResolver> terms;
    std::unordered_map<const ast::Term*, std::shared_ptr<ast::Term>> anonymousBlankNodes;
+   size_t truthDepth = 0;
 };
 
 bool isCanonical(const ast::GroupGraphPattern& group);

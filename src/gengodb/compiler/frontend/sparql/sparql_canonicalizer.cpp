@@ -52,6 +52,13 @@ void collectBindTargets(const ast::GraphPattern& pattern, std::set<std::string>&
         case ast::GraphPatternType::GRAPH:
             collectBindTargets(*as<ast::GraphGraphPattern>(pattern).pattern, targets);
             return;
+        case ast::GraphPatternType::TRUTH: {
+            const auto& truth = as<ast::TruthGraphPattern>(pattern);
+            if (truth.target && truth.target->termType == ast::TermType::VARIABLE)
+                targets.insert(static_cast<const ast::Variable&>(*truth.target).name);
+            collectBindTargets(*truth.pattern, targets);
+            return;
+        }
         case ast::GraphPatternType::BIND:
             targets.insert(as<ast::BindPattern>(pattern).variable->name);
             return;
@@ -59,6 +66,16 @@ void collectBindTargets(const ast::GraphPattern& pattern, std::set<std::string>&
         case ast::GraphPatternType::FILTER:
             return;
     }
+}
+std::optional<ast::HedgeType> builtinHedge(const std::string& iri) {
+    const std::string fuzzyNamespace = ast::kFuzzyRdfNamespace;
+    if (!iri.starts_with(fuzzyNamespace)) return std::nullopt;
+    auto name = iri.substr(fuzzyNamespace.size());
+    if (name == "VERY") return ast::HedgeType::VERY;
+    if (name == "EXTREMELY") return ast::HedgeType::EXTREMELY;
+    if (name == "MORE_OR_LESS") return ast::HedgeType::MORE_OR_LESS;
+    if (name == "NOT") return ast::HedgeType::NOT;
+    return std::nullopt;
 }
 bool usesAny(const ast::TriplePattern& triple, const std::set<std::string>& variables) {
     for (const auto* term : {triple.subject.get(), triple.predicate.get(), triple.object.get()}) {
@@ -77,6 +94,7 @@ void SparqlCanonicalizer::canonicalize(ast::QueryNode& query) {
     checkSupported(query);
     terms = std::make_unique<TermResolver>(query.prologue.get());
     anonymousBlankNodes.clear();
+    truthDepth = 0;
 
     for (auto& clause : query.datasetClauses)
         clause->iri = resolve(*clause->iri);
@@ -180,6 +198,21 @@ std::shared_ptr<ast::GroupGraphPattern> SparqlCanonicalizer::canonicalizeGroup(c
                 if (optionalGroup->elements.empty()) break;
                 flushSegment();
                 result->elements.push_back(node<ast::OptionalGraphPattern>(element->loc, std::move(optionalGroup)));
+                break;
+            }
+            case ast::GraphPatternType::TRUTH: {
+                const auto& truth = as<ast::TruthGraphPattern>(*element);
+                auto hedge = canonicalizeHedge(truth.hedge);
+                if (!truth.target && truthDepth == 0) {
+                    addSubGroup(canonicalizeGroup(*truth.pattern, graph, true));
+                    break;
+                }
+                truthDepth++;
+                auto truthGroup = canonicalizeGroup(*truth.pattern, graph, true);
+                truthDepth--;
+                if (truthGroup->elements.empty()) throw SparqlUnsupportedError("empty TRUTH OF blocks are not supported", element->loc);
+                flushSegment();
+                result->elements.push_back(node<ast::TruthGraphPattern>(element->loc, truth.target, std::move(hedge), std::move(truthGroup)));
                 break;
             }
             case ast::GraphPatternType::BIND: {
@@ -305,6 +338,13 @@ std::shared_ptr<ast::Term> SparqlCanonicalizer::canonicalizeTerm(const std::shar
     return term;
 }
 
+std::shared_ptr<ast::Hedge> SparqlCanonicalizer::canonicalizeHedge(const std::shared_ptr<ast::Hedge>& hedge) {
+    if (!hedge || hedge->hedgeType != ast::HedgeType::CUSTOM) return hedge;
+    auto iri = resolve(*hedge->iri);
+    if (auto builtin = builtinHedge(iri->iri)) return node<ast::Hedge>(hedge->loc, *builtin, nullptr);
+    return node<ast::Hedge>(hedge->loc, ast::HedgeType::CUSTOM, std::move(iri));
+}
+
 std::shared_ptr<ast::Iri> SparqlCanonicalizer::resolve(const ast::Term& term) {
     return node<ast::Iri>(term.loc, terms->resolveIri(term));
 }
@@ -382,14 +422,17 @@ bool isCanonicalTriple(const ast::TriplePattern& triple) {
         return false;
     return triple.path ? !triple.predicate && isCanonicalPath(*triple.path) : isCanonicalTerm(*triple.predicate);
 }
-} // namespace
+bool isCanonicalHedge(const ast::Hedge& hedge) {
+    if (hedge.hedgeType != ast::HedgeType::CUSTOM) return !hedge.iri;
+    return hedge.iri->termType == ast::TermType::IRI && !builtinHedge(static_cast<const ast::Iri&>(*hedge.iri).iri);
+}
 
-bool isCanonical(const ast::GroupGraphPattern& group) {
+bool isCanonicalGroup(const ast::GroupGraphPattern& group, bool insideTruth) {
     bool segmentStart = true;
     bool inFilters = false;
     std::set<std::string> subPatternBinds;
-    auto isCanonicalSubGroup = [](const ast::GroupGraphPattern& sub) { 
-        return !sub.elements.empty() && isCanonical(sub); 
+    auto isCanonicalSubGroup = [insideTruth](const ast::GroupGraphPattern& sub) { 
+        return !sub.elements.empty() && isCanonicalGroup(sub, insideTruth); 
     };
     for (const auto& element : group.elements) {
         if (inFilters && element->patternType != ast::GraphPatternType::FILTER) 
@@ -429,6 +472,16 @@ bool isCanonical(const ast::GroupGraphPattern& group) {
                 segmentStart = true;
                 subPatternBinds.clear();
                 break;
+            case ast::GraphPatternType::TRUTH: {
+                const auto& truth = as<ast::TruthGraphPattern>(*element);
+                if (!truth.target && !insideTruth)
+                    return false;
+                if (truth.pattern->elements.empty() || !isCanonicalGroup(*truth.pattern, true) || (truth.hedge && !isCanonicalHedge(*truth.hedge)))
+                    return false;
+                segmentStart = true;
+                subPatternBinds.clear();
+                break;
+            }
             case ast::GraphPatternType::BIND:
                 segmentStart = true;
                 subPatternBinds.clear();
@@ -443,6 +496,11 @@ bool isCanonical(const ast::GroupGraphPattern& group) {
         }
     }
     return true;
+}
+} // namespace
+
+bool isCanonical(const ast::GroupGraphPattern& group) {
+    return isCanonicalGroup(group, false);
 }
 
 } // namespace gengodb::sparql

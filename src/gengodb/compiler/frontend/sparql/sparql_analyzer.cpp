@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cctype>
+#include <charconv>
 #include <functional>
 
 namespace gengodb::sparql {
@@ -193,6 +194,15 @@ bool sameExpression(const ast::Expression& left, const ast::Expression& right) {
         }
     }
     return false;
+}
+
+float parseThreshold(const ast::Literal& literal) {
+    const auto& text = literal.lexicalForm;
+    float value = 0.0f;
+    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc() || end != text.data() + text.size() || !(value >= 0.0f && value <= 1.0f))
+        throw SparqlSemanticError("TRUTH OF threshold must be in [0, 1], got " + text, literal.loc);
+    return value;
 }
 
 std::shared_ptr<ast::Expression> variableExpression(const std::string& name, const location& loc) {
@@ -459,6 +469,9 @@ std::shared_ptr<ast::BoundGroup> SparqlAnalyzer::analyzeGroup(const ast::GroupGr
             case ast::GraphPatternType::UNION:
                 result->elements.push_back(analyzeUnion(as<ast::UnionGraphPattern>(*element)));
                 break;
+            case ast::GraphPatternType::TRUTH:
+                result->elements.push_back(analyzeTruth(as<ast::TruthGraphPattern>(*element)));
+                break;
             case ast::GraphPatternType::BIND:
                 result->elements.push_back(analyzeBind(as<ast::BindPattern>(*element)));
                 break;
@@ -484,6 +497,7 @@ std::shared_ptr<ast::BoundGroup> SparqlAnalyzer::analyzeGroup(const ast::GroupGr
 
 void SparqlAnalyzer::analyzeTriple(const ast::TriplePattern& triple, ast::BoundGroup& group) {
     if (triple.path) {
+        if (truthDepth > 0) throw SparqlUnsupportedError("property paths inside TRUTH OF blocks are not supported", triple.path->loc);
         auto path = std::make_shared<ast::BoundPath>(triple.loc);
         path->graph = graphOf(triple);
         path->subject = bindTerm(*triple.subject);
@@ -590,6 +604,49 @@ std::shared_ptr<ast::BoundUnion> SparqlAnalyzer::analyzeUnion(const ast::UnionGr
         merged = std::move(next);
     }
     for (const auto& name : merged.order) context.define(merged.variables.at(name));
+    return result;
+}
+
+//===----------------------------------------------------------------------===//
+// TRUTH OF
+//===----------------------------------------------------------------------===//
+
+std::shared_ptr<ast::BoundTruth> SparqlAnalyzer::analyzeTruth(const ast::TruthGraphPattern& truth) {
+    auto result = std::make_shared<ast::BoundTruth>(truth.loc);
+    if (truth.hedge) {
+        if (truth.hedge->hedgeType == ast::HedgeType::CUSTOM)
+            throw SparqlUnsupportedError("hedge <" + static_cast<const ast::Iri&>(*truth.hedge->iri).iri + "> is not supported (builtin hedges: VERY, EXTREMELY, MORE_OR_LESS, NOT)", truth.hedge->loc);
+        result->hedge = truth.hedge->hedgeType;
+    }
+
+    const ast::Variable* target = nullptr;
+    if (!truth.target) {
+        assert(truthDepth > 0 && "the canonicalizer removes TRUTH OF without a target outside of TRUTH OF blocks");
+    } else if (truth.target->termType == ast::TermType::VARIABLE) {
+        target = static_cast<const ast::Variable*>(truth.target.get());
+        if (groups.back().bound.count(target->name))
+            throw SparqlSemanticError("TRUTH OF target ?" + target->name + " is already in scope in its group graph pattern", target->loc);
+        if (context.lookup(target->name))
+            throw SparqlUnsupportedError("TRUTH OF target ?" + target->name + " is also bound outside of its group graph pattern (not supported yet)", target->loc);
+    } else {
+        result->threshold = parseThreshold(static_cast<const ast::Literal&>(*truth.target));
+    }
+
+    truthDepth++;
+    result->pattern = analyzeGroup(*truth.pattern, ast::GroupKind::FUZZY, truth.pattern->loc, {});
+    truthDepth--;
+
+    auto& state = groups.back();
+    for (const auto& [name, variable] : result->pattern->produced) state.bound.insert(name);
+    state.certain.insert(result->pattern->certain.begin(), result->pattern->certain.end());
+    if (target) {
+        if (context.lookup(target->name))
+            throw SparqlSemanticError("TRUTH OF target ?" + target->name + " must not be used inside of its own block", target->loc);
+        result->target = std::make_shared<VariableReference>(context.getUniqueScope("truth"), target->name, VariableKind::BINDING);
+        context.define(result->target);
+        state.bound.insert(target->name);
+        state.certain.insert(target->name);
+    }
     return result;
 }
 

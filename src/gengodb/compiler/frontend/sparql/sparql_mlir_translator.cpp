@@ -8,6 +8,7 @@
 #include "gengodb/compiler/Dialect/Variant/VariantDialect.h"
 #include "gengodb/compiler/frontend/sparql/driver.h"
 #include "gengodb/compiler/frontend/sparql/expression_translator.h"
+#include "gengodb/compiler/frontend/sparql/frontend_error.h"
 #include "gengodb/compiler/frontend/sparql/sparql_analyzer.h"
 #include "gengodb/compiler/frontend/sparql/sparql_canonicalizer.h"
 #include "gengodb/compiler/frontend/sparql/term_resolver.h"
@@ -372,6 +373,7 @@ class SparqlMLIRTranslator {
             case ast::BoundPatternType::PATH: return translatePath(as<ast::BoundPath>(element), stream);
             case ast::BoundPatternType::GROUP: return translateGroup(as<ast::BoundGroup>(element), stream);
             case ast::BoundPatternType::UNION: return translateUnion(as<ast::BoundUnion>(element), stream);
+            case ast::BoundPatternType::TRUTH: throw SparqlUnsupportedError("the translation of TRUTH OF is not supported yet", element.loc);
             case ast::BoundPatternType::FILTER: return translateFilter(as<ast::BoundFilter>(element), stream);
             case ast::BoundPatternType::EXTEND: return translateExtend(as<ast::BoundExtend>(element), stream);
         }
