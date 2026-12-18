@@ -103,7 +103,8 @@ Relation insertJoin(mlir::OpBuilder& builder, mlir::Location loc, std::optional<
    if (!left) return right;
    auto joinOp = builder.create<relalg::InnerJoinOp>(loc, tuples::TupleStreamType::get(builder.getContext()), left->stream, right.stream);
    joinOp.initPredicate();
-   Relation result{joinOp.getResult(), left->schema};
+   Relation result{joinOp.getResult(), left->schema, left->degrees};
+   result.degrees.append(right.degrees);
    llvm::SmallVector<mlir::Attribute> merges;
    for (auto [variable, rightColumn] : right.schema) {
       Column leftColumn = left->schema.lookup(variable);
@@ -165,15 +166,20 @@ mlir::FailureOr<Relation> insertLeftJoin(mlir::OpBuilder& builder, mlir::Locatio
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
    auto joinOp = builder.create<relalg::OuterJoinOp>(loc, tuples::TupleStreamType::get(builder.getContext()), left.stream, right.stream, builder.getArrayAttr({}));
    joinOp.initPredicate();
-   Relation result{joinOp.getResult(), left.schema};
+   Relation result{joinOp.getResult(), left.schema, left.degrees};
    std::string padScope = columns.getUniqueScope("optional");
    llvm::SmallVector<mlir::Attribute> padding, merges;
-   auto pad = [&](Variable variable, Column rightColumn) {
-      auto def = columns.createDef(padScope, columns.getName(variable).second, builder.getArrayAttr({columns.createRef(rightColumn)}));
-      def.getColumn().type = getBindingType(builder.getContext(), true);
+   auto padColumn = [&](llvm::StringRef scope, llvm::StringRef name, Column rightColumn, mlir::Type type) {
+      auto def = columns.createDef(scope, name, builder.getArrayAttr({columns.createRef(rightColumn)}));
+      def.getColumn().type = type;
       padding.push_back(def);
       return &def.getColumn();
    };
+   auto pad = [&](Variable variable, Column rightColumn) {
+      return padColumn(padScope, columns.getName(variable).second, rightColumn, getBindingType(builder.getContext(), true));
+   };
+   for (Column degree : right.degrees) result.degrees.push_back(padColumn(
+      columns.getUniqueScope("fuzzy"), "degree", degree, gpm::unnest::truth::getDegreeType(builder, true)));
    for (auto [variable, rightColumn] : right.schema) {
       Column leftColumn = left.schema.lookup(variable);
       if (!leftColumn) {
@@ -217,15 +223,26 @@ Relation insertUnion(mlir::OpBuilder& builder, mlir::Location loc, Relation left
       mapping.push_back(def);
       schema[variable] = &def.getColumn();
    }
+   assert(left.degrees.size() <= 1 && right.degrees.size() <= 1 && "truth degrees of union branches must be combined");
+   llvm::SmallVector<Column> degrees;
+   if (!left.degrees.empty() || !right.degrees.empty()) {
+      Column leftDegree = left.degrees.empty() ? nullptr : left.degrees.front();
+      Column rightDegree = right.degrees.empty() ? nullptr : right.degrees.front();
+      bool nullable = !leftDegree || !rightDegree || isNullable(leftDegree) || isNullable(rightDegree);
+      auto def = columns.createDef(columns.getUniqueScope("fuzzy"), "degree", builder.getArrayAttr({source(leftDegree), source(rightDegree)}));
+      def.getColumn().type = gpm::unnest::truth::getDegreeType(builder, nullable);
+      mapping.push_back(def);
+      degrees.push_back(&def.getColumn());
+   }
    auto semantic = relalg::SetSemanticAttr::get(builder.getContext(), relalg::SetSemantic::all);
    mlir::Value stream = builder.create<relalg::UnionOp>(loc, semantic, left.stream, right.stream, builder.getArrayAttr(mapping));
-   return {stream, std::move(schema)};
+   return {stream, std::move(schema), std::move(degrees)};
 }
 mlir::FailureOr<Relation> insertSelection(mlir::OpBuilder& builder, Relation input, const gpm::unnest::Filter& filter) {
    auto selection = builder.create<relalg::SelectionOp>(filter.op.getLoc(), tuples::TupleStreamType::get(builder.getContext()), input.stream);
    selection.getPredicate().takeBody(filter.op.getPredicate());
    if (mlir::failed(rebindReads(selection.getPredicate(), input.schema))) return mlir::failure();
-   return Relation{selection.getResult(), std::move(input.schema)};
+   return Relation{selection.getResult(), std::move(input.schema), std::move(input.degrees)};
 }
 mlir::FailureOr<Relation> insertMap(mlir::OpBuilder& builder, Relation input, const gpm::unnest::Extend& extend) {
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
@@ -238,7 +255,7 @@ mlir::FailureOr<Relation> insertMap(mlir::OpBuilder& builder, Relation input, co
    auto map = builder.create<relalg::MapOp>(extend.op.getLoc(), tuples::TupleStreamType::get(builder.getContext()), input.stream, builder.getArrayAttr({columns.createDef(target)}));
    map.getPredicate().takeBody(expression);
    map->setAttr(gpm::kBindAttr, builder.getUnitAttr());
-   Relation result{map.getResult(), std::move(input.schema)};
+   Relation result{map.getResult(), std::move(input.schema), std::move(input.degrees)};
    result.schema[extend.target] = target;
    return result;
 }
@@ -325,17 +342,8 @@ void resolveRelationalInput(mlir::ModuleOp module) {
 } // namespace
 
 namespace gengodb::compiler::dialect::gpm::unnest {
-namespace truth {
 
 namespace {
-mlir::Type getDegreeType(mlir::OpBuilder& builder, bool nullable) {
-   mlir::Type f32 = builder.getF32Type();
-   return nullable ? static_cast<mlir::Type>(db::NullableType::get(builder.getContext(), f32)) : f32;
-}
-Column createDegreeColumn(mlir::OpBuilder& builder, llvm::StringRef name) {
-   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
-   return createColumn(columns.getUniqueScope("fuzzy"), name, getDegreeType(builder, false));
-}
 mlir::Value createMap(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value stream, llvm::ArrayRef<Column> targets, llvm::function_ref<llvm::SmallVector<mlir::Value>(mlir::OpBuilder&, mlir::Value)> fn) {
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
    llvm::SmallVector<mlir::Attribute> defs;
@@ -349,16 +357,36 @@ mlir::Value createMap(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value 
    builder.create<tuples::ReturnOp>(loc, fn(builder, tuple));
    return map.getResult();
 }
+mlir::Value filterBy(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value stream, Column degree, float threshold) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   auto selection = builder.create<relalg::SelectionOp>(loc, tuples::TupleStreamType::get(builder.getContext()), stream);
+   auto* block = new mlir::Block;
+   selection.getPredicate().push_back(block);
+   mlir::Value tuple = block->addArgument(tuples::TupleType::get(builder.getContext()), loc);
+   mlir::OpBuilder::InsertionGuard guard(builder);
+   builder.setInsertionPointToStart(block);
+   mlir::Value value = builder.create<tuples::GetColumnOp>(loc, degree->type, columns.createRef(degree), tuple);
+   mlir::Value bound = builder.create<mlir::arith::ConstantOp>(loc, builder.getF32FloatAttr(threshold));
+   mlir::Value passes = builder.create<mlir::arith::CmpFOp>(loc, mlir::arith::CmpFPredicate::OGE, value, bound);
+   builder.create<tuples::ReturnOp>(loc, passes);
+   return selection.getResult();
+}
+Column createDegreeColumn(mlir::OpBuilder& builder, llvm::StringRef name) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   return createColumn(columns.getUniqueScope("fuzzy"), name, truth::getDegreeType(builder, false));
+}
 Relation combineDegrees(mlir::OpBuilder& builder, mlir::Location loc, Relation input, gpm::TNorm norm) {
    if (input.degrees.size() <= 1) return input;
    Column combined = createDegreeColumn(builder, "combined");
    input.stream = createMap(builder, loc, input.stream, {combined}, [&](mlir::OpBuilder& mapBuilder, mlir::Value tuple) {
-      return llvm::SmallVector<mlir::Value>{emitTruthDegree(mapBuilder, loc, tuple, input.degrees, norm)};
+      return llvm::SmallVector<mlir::Value>{truth::emitTruthDegree(mapBuilder, loc, tuple, input.degrees, norm)};
    });
    input.degrees = {combined};
    return input;
 }
 } // end anonymous namespace
+
+namespace truth {
 
 mlir::Value emitTNorm(mlir::OpBuilder& builder, mlir::Location loc, gpm::TNorm norm, mlir::Value left, mlir::Value right) {
    switch (norm) {
@@ -422,20 +450,27 @@ Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf, std::optional<gp
       terms.push_back(gpm::VariableTermAttr::get(ctxt, columns.createDef(it->second)));
    }
    mlir::Value stream;
+   llvm::SmallVector<Column> degrees;
    if (mlir::isa<gpm::TriplePatternOp>(leaf.op)) {
-      stream = builder.create<gpm::TriplePatternOp>(loc, tuples::TupleStreamType::get(ctxt), graph, graphRef, terms[0], terms[1], terms[2], tuples::ColumnDefAttr());
+      tuples::ColumnDefAttr degree;
+      if (fuzzyNorm) {
+         degrees.push_back(createDegreeColumn(builder, "degree"));
+         degree = columns.createDef(degrees.back());
+      }
+      stream = builder.create<gpm::TriplePatternOp>(loc, tuples::TupleStreamType::get(ctxt), graph, graphRef, terms[0], terms[1], terms[2], degree);
    } else {
       auto path = mlir::cast<gpm::PathOp>(leaf.op);
       stream = builder.create<gpm::PathOp>(loc, tuples::TupleStreamType::get(ctxt), graph, graphRef, terms[0], terms[1], path.getPredicates(), path.getMinLengthAttr());
    }
-   return {stream, std::move(schema)};
+   return {stream, std::move(schema), std::move(degrees)};
 }
 mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern, std::optional<gpm::TNorm> fuzzyNorm) {
    std::optional<Relation> result;
    for (auto [branch, renaming] : llvm::zip(unionPattern.branches, unionPattern.renamings)) {
-      auto translated = unnestGroup(builder, branch);
+      auto translated = unnestGroup(builder, branch, {}, fuzzyNorm);
       if (mlir::failed(translated)) return mlir::failure();
-      Relation renamed{translated->stream, {}};
+      if (fuzzyNorm) translated = combineDegrees(builder, branch.loc, std::move(*translated), *fuzzyNorm);
+      Relation renamed{translated->stream, {}, translated->degrees};
       for (auto [variable, column] : translated->schema) {
          auto it = renaming.find(variable);
          renamed.schema[it != renaming.end() ? it->second : variable] = column;
@@ -443,6 +478,39 @@ mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& uni
       result = result ? insertUnion(builder, unionPattern.loc, std::move(*result), std::move(renamed)) : std::move(renamed);
    }
    return std::move(*result);
+}
+mlir::FailureOr<Relation> unnestFuzzy(mlir::OpBuilder& builder, const Fuzzy& fuzzy, std::optional<Relation> input, std::optional<gpm::TNorm> fuzzyNorm) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   llvm::SmallVector<Column> outerDegrees;
+   if (input) outerDegrees = std::exchange(input->degrees, {});
+   auto result = unnestGroup(builder, fuzzy.body, std::move(input), fuzzy.norm);
+   if (mlir::failed(result)) return mlir::failure();
+
+   llvm::SmallVector<Column> targets;
+   Column degree = nullptr;
+   if (fuzzy.threshold || fuzzyNorm) {
+      degree = createDegreeColumn(builder, "truth");
+      targets.push_back(degree);
+   }
+   if (fuzzy.target) {
+      Column truth = createColumn(columns.getUniqueScope("truth"), columns.getName(fuzzy.target).second, getBindingType(builder.getContext(), false));
+      targets.push_back(truth);
+      result->schema[fuzzy.target] = truth;
+   }
+   if (!targets.empty()) {
+      result->stream = createMap(builder, fuzzy.loc, result->stream, targets, [&](mlir::OpBuilder& mapBuilder, mlir::Value tuple) {
+         mlir::Value value = truth::emitTruthDegree(mapBuilder, fuzzy.loc, tuple, result->degrees, fuzzy.norm);
+         if (fuzzy.hedge) value = truth::emitHedge(mapBuilder, fuzzy.loc, *fuzzy.hedge, value);
+         llvm::SmallVector<mlir::Value> values;
+         if (degree) values.push_back(value);
+         if (fuzzy.target) values.push_back(mapBuilder.create<variant::CreateScalarOp>(fuzzy.loc, getBindingType(mapBuilder.getContext(), false), value));
+         return values;
+      });
+   }
+   if (fuzzy.threshold) result->stream = filterBy(builder, fuzzy.loc, result->stream, degree, *fuzzy.threshold);
+   result->degrees = std::move(outerDegrees);
+   if (fuzzyNorm) result->degrees.push_back(degree);
+   return result;
 }
 mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group, std::optional<Relation> input, std::optional<gpm::TNorm> fuzzyNorm) {
    std::optional<Relation> result = std::move(input);
@@ -458,13 +526,13 @@ mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& gro
    };
    for (const auto& element : group.elements) {
       mlir::LogicalResult status = std::visit(Overloaded{
-         [&](const Leaf& leaf) { return join(unnestLeaf(builder, leaf), leaf.op->getLoc()); },
-         [&](const Group& sub) { return join(unnestGroup(builder, sub), sub.loc); },
-         [&](const Union& unionPattern) { return join(unnestUnion(builder, unionPattern), unionPattern.loc); },
-         [&](const Fuzzy& fuzzy) { /* TODO return replace(unnestFuzzy(builder, fuzzy, std::move(result), norm)); */ return mlir::failure(); },
+         [&](const Leaf& leaf) { return join(unnestLeaf(builder, leaf, fuzzyNorm), leaf.op->getLoc()); },
+         [&](const Group& sub) { return join(unnestGroup(builder, sub, {}, fuzzyNorm), sub.loc); },
+         [&](const Union& unionPattern) { return join(unnestUnion(builder, unionPattern, fuzzyNorm), unionPattern.loc); },
+         [&](const Fuzzy& fuzzy) { return replace(unnestFuzzy(builder, fuzzy, std::move(result), fuzzyNorm)); },
          [&](const Optional& optional) {
             Relation left = orUnit(builder, optional.loc, std::move(result));
-            auto body = unnestGroup(builder, optional.body);
+            auto body = unnestGroup(builder, optional.body, {}, fuzzyNorm);
             if (mlir::failed(body)) return mlir::failure();
             return replace(insertLeftJoin(builder, optional.loc, std::move(left), std::move(*body), optional.condition));
          },

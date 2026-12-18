@@ -4,6 +4,7 @@
 #include "gengodb/compiler/Dialect/GPM/Transforms/PatternTree.h"
 
 #include "lingodb/compiler/Dialect/TupleStream/Column.h"
+#include "lingodb/compiler/Dialect/DB/IR/DBTypes.h"
 
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Value.h"
@@ -19,6 +20,10 @@ namespace truth {
    mlir::Value emitTNorm(mlir::OpBuilder& builder, mlir::Location loc, gpm::TNorm norm, mlir::Value left, mlir::Value right);
    mlir::Value emitHedge(mlir::OpBuilder& builder, mlir::Location loc, gpm::Hedge hedge, mlir::Value degree);
    mlir::Value emitTruthDegree(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value tuple, llvm::ArrayRef<Column> degrees, gpm::TNorm norm);
+   mlir::Type getDegreeType(mlir::OpBuilder& builder, bool nullable) {
+      mlir::Type f32 = builder.getF32Type();
+      return nullable ? static_cast<mlir::Type>(lingodb::compiler::dialect::db::NullableType::get(builder.getContext(), f32)) : f32;
+   }
 }
 
 struct Relation {
@@ -29,6 +34,7 @@ struct Relation {
 
 Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf, std::optional<gpm::TNorm> fuzzyNorm = std::nullopt);
 mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern, std::optional<gpm::TNorm> fuzzyNorm = std::nullopt);
+mlir::FailureOr<Relation> unnestFuzzy(mlir::OpBuilder& builder, const Fuzzy& fuzzy, std::optional<Relation> input, std::optional<gpm::TNorm> fuzzyNorm = std::nullopt);
 mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group, std::optional<Relation> input = std::nullopt, std::optional<gpm::TNorm> fuzzyNorm = std::nullopt);
 
 } // namespace gengodb::compiler::dialect::gpm::unnest
