@@ -364,6 +364,9 @@ mlir::LogicalResult verifyExpansionTerms(mlir::Operation* op, mlir::Attribute an
     if (auto threshold = getThreshold(); threshold && !(threshold->convertToFloat() >= 0.0f && threshold->convertToFloat() <= 1.0f)) {
         return emitOpError("threshold must be in [0, 1]");
     }
+    if (auto degree = getTruthDegrAttr(); degree && !mlir::isa_and_nonnull<gpm::VariableBindingType>(degree.getColumn().type)) {
+        return emitOpError("truth degree column must be of type !gpm.variable_binding");
+    }
     return gpm::detail::verifyGraphPatternBody(getOperation());
 }
 ::mlir::LogicalResult gpm::BagOp::verify() {
