@@ -39,7 +39,7 @@ duplicate rows (e.g. coffee/path/path_duplicate_anchors.sparql).
 
 Queries using the GengoDB-specific fuzzy `TRUTH ?t OF [hedge] { ... }` extension
 (e.g. coffee/misc/truth_crisp.sparql) are skipped too: rdflib can't parse that
-non-standard construct, so there's no independent oracle for them.
+non-standard construct; their fixtures come from generate_fuzzy_golden.py.
 
 This is NOT run as part of the build or test suite -- it requires `rdflib`
 (`pip install rdflib`), and only needs to be re-run by hand if the ttl

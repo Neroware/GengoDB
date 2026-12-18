@@ -1,0 +1,10 @@
+# Triples before a TRUTH block do not contribute to its degree.
+# Expected: bob with the plain drink degrees (coffee 0.9, not 0.9 * 0.95).
+PREFIX ex: <http://example.org/>
+SELECT ?p ?d ?t
+{
+    GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
+        ?p ex:type ex:Person .
+        TRUTH ?t OF { ?p ex:drinks ?d . }
+    }
+}

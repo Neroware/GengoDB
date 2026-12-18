@@ -1,0 +1,12 @@
+# An OPTIONAL with several triples and a nested OPTIONAL: every unmatched level contributes 1.0.
+# Expected: anna (0.7 * 0.6 = 0.42 for _:cup2/coffee, * 0.75 for ex:strong = 0.315), bob _:cup1 without drink 0.95, steve 1.0, carla 0.85.
+PREFIX ex: <http://example.org/>
+SELECT ?p ?c ?d ?s ?t
+{
+    GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
+        TRUTH ?t OF {
+            ?p ex:type ex:Person .
+            OPTIONAL { ?p ex:cup ?c . OPTIONAL { ?c ex:drinks ?d . ?d ex:strong ?s . } }
+        }
+    }
+}
