@@ -3,6 +3,8 @@
 
 #include "gengodb/compiler/Dialect/GPM/Transforms/PatternTree.h"
 
+#include "lingodb/compiler/Dialect/TupleStream/Column.h"
+
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/Value.h"
 #include "mlir/Support/LogicalResult.h"
@@ -10,8 +12,14 @@
 #include "llvm/ADT/MapVector.h"
 
 namespace gengodb::compiler::dialect::gpm::unnest {
+using Column = const lingodb::compiler::dialect::tuples::Column*;
+using Schema = llvm::MapVector<Variable, Column>;
 
-using Schema = llvm::MapVector<Variable, const lingodb::compiler::dialect::tuples::Column*>;
+namespace truth {
+   mlir::Value emitTNorm(mlir::OpBuilder& builder, mlir::Location loc, gpm::TNorm norm, mlir::Value left, mlir::Value right);
+   mlir::Value emitHedge(mlir::OpBuilder& builder, mlir::Location loc, gpm::Hedge hedge, mlir::Value degree);
+   mlir::Value emitTruthDegree(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value tuple, llvm::ArrayRef<Column> degrees, gpm::TNorm norm);
+}
 
 struct Relation {
    mlir::Value stream;

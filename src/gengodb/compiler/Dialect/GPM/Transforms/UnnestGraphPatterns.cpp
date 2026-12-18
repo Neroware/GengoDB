@@ -323,6 +323,57 @@ void resolveRelationalInput(mlir::ModuleOp module) {
 } // namespace
 
 namespace gengodb::compiler::dialect::gpm::unnest {
+namespace truth {
+
+namespace {
+mlir::Type getDegreeType(mlir::OpBuilder& builder, bool nullable) {
+   mlir::Type f32 = builder.getF32Type();
+   return nullable ? static_cast<mlir::Type>(db::NullableType::get(builder.getContext(), f32)) : f32;
+}
+Column createDegreeColumn(mlir::OpBuilder& builder, llvm::StringRef name) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   return createColumn(columns.getUniqueScope("fuzzy"), name, getDegreeType(builder, false));
+}
+} // end anonymous namespace
+
+mlir::Value emitTNorm(mlir::OpBuilder& builder, mlir::Location loc, gpm::TNorm norm, mlir::Value left, mlir::Value right) {
+   switch (norm) {
+      case gpm::TNorm::product: return builder.create<mlir::arith::MulFOp>(loc, left, right);
+   }
+   llvm_unreachable("unknown t-norm");
+}
+mlir::Value emitHedge(mlir::OpBuilder& builder, mlir::Location loc, gpm::Hedge hedge, mlir::Value degree) {
+   switch (hedge) {
+      case gpm::Hedge::very: return builder.create<mlir::arith::MulFOp>(loc, degree, degree);
+      case gpm::Hedge::extremely: return builder.create<mlir::arith::MulFOp>(loc, builder.create<mlir::arith::MulFOp>(loc, degree, degree), degree);
+      case gpm::Hedge::more_or_less: {
+         mlir::Value wide = builder.create<mlir::arith::ExtFOp>(loc, builder.getF64Type(), degree);
+         mlir::Value root = builder.create<db::RuntimeCall>(loc, builder.getF64Type(), "Sqrt", mlir::ValueRange{wide}).getRes();
+         return builder.create<mlir::arith::TruncFOp>(loc, builder.getF32Type(), root);
+      }
+      case gpm::Hedge::negation: {
+         mlir::Value one = builder.create<mlir::arith::ConstantOp>(loc, builder.getF32FloatAttr(1.0f));
+         return builder.create<mlir::arith::SubFOp>(loc, one, degree);
+      }
+   }
+   llvm_unreachable("unknown hedge");
+}
+mlir::Value emitTruthDegree(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value tuple, llvm::ArrayRef<Column> degrees, gpm::TNorm norm) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   auto one = [&]() -> mlir::Value { return builder.create<mlir::arith::ConstantOp>(loc, builder.getF32FloatAttr(1.0f)); };
+   mlir::Value result;
+   for (Column column : degrees) {
+      mlir::Value degree = builder.create<tuples::GetColumnOp>(loc, column->type, columns.createRef(column), tuple);
+      if (isNullable(column)) {
+         mlir::Value isNull = builder.create<db::IsNullOp>(loc, degree);
+         mlir::Value value = builder.create<db::NullableGetVal>(loc, degree);
+         degree = builder.create<mlir::arith::SelectOp>(loc, isNull, one(), value);
+      }
+      result = result ? emitTNorm(builder, loc, norm, result, degree) : degree;
+   }
+   return result ? result : one();
+}
+} // end namespace truth
 
 Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf) {
    auto loc = leaf.op->getLoc();
