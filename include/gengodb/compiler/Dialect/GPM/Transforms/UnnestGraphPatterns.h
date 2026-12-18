@@ -9,7 +9,7 @@
 
 #include "llvm/ADT/MapVector.h"
 
-namespace gengodb::compiler::dialect::gpm::detail {
+namespace gengodb::compiler::dialect::gpm::unnest {
 
 using Schema = llvm::MapVector<Variable, const lingodb::compiler::dialect::tuples::Column*>;
 
@@ -22,6 +22,6 @@ Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf);
 mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern);
 mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group);
 
-} // namespace gengodb::compiler::dialect::gpm::detail
+} // namespace gengodb::compiler::dialect::gpm::unnest
 
 #endif // GENGODB_COMPILER_DIALECT_GPM_TRANSFORMS_UNNESTGRAPHPATTERNS_H
