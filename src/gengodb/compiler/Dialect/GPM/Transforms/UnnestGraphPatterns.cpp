@@ -10,6 +10,7 @@
 #include "lingodb/compiler/Dialect/RelAlg/IR/RelAlgOps.h"
 #include "lingodb/compiler/Dialect/TupleStream/TupleStreamOps.h"
 
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/IRMapping.h"
@@ -20,6 +21,7 @@
 #include "llvm/Support/Debug.h"
 
 #include <optional>
+#include <utility>
 
 #define DEBUG_TYPE "gpm-unnest"
 
@@ -334,6 +336,28 @@ Column createDegreeColumn(mlir::OpBuilder& builder, llvm::StringRef name) {
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
    return createColumn(columns.getUniqueScope("fuzzy"), name, getDegreeType(builder, false));
 }
+mlir::Value createMap(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value stream, llvm::ArrayRef<Column> targets, llvm::function_ref<llvm::SmallVector<mlir::Value>(mlir::OpBuilder&, mlir::Value)> fn) {
+   auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
+   llvm::SmallVector<mlir::Attribute> defs;
+   for (Column target : targets) defs.push_back(columns.createDef(target));
+   auto map = builder.create<relalg::MapOp>(loc, tuples::TupleStreamType::get(builder.getContext()), stream, builder.getArrayAttr(defs));
+   auto* block = new mlir::Block;
+   map.getPredicate().push_back(block);
+   mlir::Value tuple = block->addArgument(tuples::TupleType::get(builder.getContext()), loc);
+   mlir::OpBuilder::InsertionGuard guard(builder);
+   builder.setInsertionPointToStart(block);
+   builder.create<tuples::ReturnOp>(loc, fn(builder, tuple));
+   return map.getResult();
+}
+Relation combineDegrees(mlir::OpBuilder& builder, mlir::Location loc, Relation input, gpm::TNorm norm) {
+   if (input.degrees.size() <= 1) return input;
+   Column combined = createDegreeColumn(builder, "combined");
+   input.stream = createMap(builder, loc, input.stream, {combined}, [&](mlir::OpBuilder& mapBuilder, mlir::Value tuple) {
+      return llvm::SmallVector<mlir::Value>{emitTruthDegree(mapBuilder, loc, tuple, input.degrees, norm)};
+   });
+   input.degrees = {combined};
+   return input;
+}
 } // end anonymous namespace
 
 mlir::Value emitTNorm(mlir::OpBuilder& builder, mlir::Location loc, gpm::TNorm norm, mlir::Value left, mlir::Value right) {
@@ -375,7 +399,7 @@ mlir::Value emitTruthDegree(mlir::OpBuilder& builder, mlir::Location loc, mlir::
 }
 } // end namespace truth
 
-Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf) {
+Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf, std::optional<gpm::TNorm> fuzzyNorm) {
    auto loc = leaf.op->getLoc();
    auto ctxt = builder.getContext();
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
@@ -406,7 +430,7 @@ Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf) {
    }
    return {stream, std::move(schema)};
 }
-mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern) {
+mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern, std::optional<gpm::TNorm> fuzzyNorm) {
    std::optional<Relation> result;
    for (auto [branch, renaming] : llvm::zip(unionPattern.branches, unionPattern.renamings)) {
       auto translated = unnestGroup(builder, branch);
@@ -420,8 +444,8 @@ mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& uni
    }
    return std::move(*result);
 }
-mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group) {
-   std::optional<Relation> result;
+mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group, std::optional<Relation> input, std::optional<gpm::TNorm> fuzzyNorm) {
+   std::optional<Relation> result = std::move(input);
    auto join = [&](mlir::FailureOr<Relation> right, mlir::Location loc) -> mlir::LogicalResult {
       if (mlir::failed(right)) return mlir::failure();
       result = insertJoin(builder, loc, std::move(result), std::move(*right));
@@ -487,7 +511,7 @@ class UnnestGraphPatternsPass : public mlir::PassWrapper<UnnestGraphPatternsPass
    MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(UnnestGraphPatternsPass)
 
    void getDependentDialects(mlir::DialectRegistry& registry) const override {
-      registry.insert<mlir::scf::SCFDialect, variant::VariantDialect>();
+      registry.insert<mlir::arith::ArithDialect, mlir::scf::SCFDialect, variant::VariantDialect>();
    }
 
    void runOnOperation() override {

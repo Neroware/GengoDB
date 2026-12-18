@@ -24,11 +24,12 @@ namespace truth {
 struct Relation {
    mlir::Value stream;
    Schema schema;
+   llvm::SmallVector<const lingodb::compiler::dialect::tuples::Column*> degrees = {};
 };
 
-Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf);
-mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern);
-mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group);
+Relation unnestLeaf(mlir::OpBuilder& builder, const Leaf& leaf, std::optional<gpm::TNorm> fuzzyNorm = std::nullopt);
+mlir::FailureOr<Relation> unnestUnion(mlir::OpBuilder& builder, const Union& unionPattern, std::optional<gpm::TNorm> fuzzyNorm = std::nullopt);
+mlir::FailureOr<Relation> unnestGroup(mlir::OpBuilder& builder, const Group& group, std::optional<Relation> input = std::nullopt, std::optional<gpm::TNorm> fuzzyNorm = std::nullopt);
 
 } // namespace gengodb::compiler::dialect::gpm::unnest
 
