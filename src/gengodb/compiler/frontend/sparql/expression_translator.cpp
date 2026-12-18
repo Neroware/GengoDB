@@ -129,13 +129,8 @@ mlir::Value ExpressionTranslator::translateConstraint(const ast::Expression& exp
 }
 
 mlir::Value ExpressionTranslator::translateBindValue(const ast::Expression& expr, mlir::Value tuple) {
-    auto l = loc(expr);
-    auto* ctxt = builder.getContext();
     mlir::Value value = translateValue(expr, tuple);
-    mlir::Value unspecifiedTag = builder.create<mlir::arith::ConstantIntOp>(l, xsd::to_int32(xsd::Type::Unspecified), 32);
-    mlir::Value isUnspecified = builder.create<variant::VariantIsAOp>(l, builder.getI1Type(), value, unspecifiedTag);
-    auto nullableVariant = db::NullableType::get(ctxt, variant::VariantType::get(ctxt));
-    return builder.create<db::AsNullableOp>(l, nullableVariant, value, isUnspecified);
+    return builder.create<gpm::CreateBindingOp>(loc(expr), gpm::VariableBindingType::get(builder.getContext()), value);
 }
 
 mlir::Value ExpressionTranslator::translateValue(const ast::Expression& expr, mlir::Value tuple) {
@@ -315,11 +310,6 @@ mlir::Value ExpressionTranslator::translateBuiltinPredicate(const ast::FunctionE
 mlir::Value ExpressionTranslator::readVariable(tuples::ColumnRefAttr ref, mlir::Value tuple, mlir::Location l) {
     auto variantType = variant::VariantType::get(builder.getContext());
     mlir::Value value = builder.create<tuples::GetColumnOp>(l, ref.getColumn().type, ref, tuple);
-    if (auto nullable = mlir::dyn_cast<db::NullableType>(value.getType()); nullable && mlir::isa<variant::VariantType>(nullable.getType())) {
-        mlir::Value isNull = builder.create<db::IsNullOp>(l, value);
-        mlir::Value raw = builder.create<db::NullableGetVal>(l, value);
-        return builder.create<variant::UnspecifiedIfOp>(l, variantType, isNull, raw);
-    }
     if (mlir::isa<variant::VariantType>(value.getType())) return value;
     return builder.create<gpm::GetBindingOp>(l, variantType, value);
 }

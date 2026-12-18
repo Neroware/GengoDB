@@ -40,8 +40,7 @@ bool isNullable(Column column) {
    return mlir::isa<db::NullableType>(column->type);
 }
 bool isBindingPlaceholder(mlir::Type type) {
-   if (auto nullable = mlir::dyn_cast<db::NullableType>(type)) type = nullable.getType();
-   return mlir::isa<gpm::VariableBindingType>(type);
+   return mlir::isa_and_nonnull<gpm::VariableBindingType>(type);
 }
 bool isPatternOp(mlir::Operation* op) {
    return op && (mlir::isa<gpm::GraphPatternOp>(op) || mlir::isa<gpm::BagOp, gpm::FilterOp, gpm::ExtendOp>(op));
@@ -49,6 +48,9 @@ bool isPatternOp(mlir::Operation* op) {
 mlir::Type getBindingType(mlir::MLIRContext* ctxt, bool nullable) {
    mlir::Type variantType = variant::VariantType::get(ctxt);
    return nullable ? static_cast<mlir::Type>(db::NullableType::get(ctxt, variantType)) : variantType;
+}
+void resolveBinding(gpm::CreateBindingOp op) {
+   op.getResult().setType(getBindingType(op.getContext(), true));
 }
 Relation unit(mlir::OpBuilder& builder, mlir::Location loc) {
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
@@ -225,11 +227,15 @@ mlir::FailureOr<Relation> insertSelection(mlir::OpBuilder& builder, Relation inp
 }
 mlir::FailureOr<Relation> insertMap(mlir::OpBuilder& builder, Relation input, const gpm::unnest::Extend& extend) {
    auto& columns = builder.getContext()->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
-   Column target = createColumn(columns.getUniqueScope("bind"), columns.getName(extend.target).second, getBindingType(builder.getContext(), true));
+   auto& expression = extend.op.getExpression();
+   if (mlir::failed(rebindReads(expression, input.schema))) return mlir::failure();
+   expression.walk(resolveBinding);
+   mlir::Type type = expression.front().getTerminator()->getOperand(0).getType();
+   if (isBindingPlaceholder(type)) return extend.op.emitOpError("expression must return a variable or the result of a gpm.create_binding");
+   Column target = createColumn(columns.getUniqueScope("bind"), columns.getName(extend.target).second, type);
    auto map = builder.create<relalg::MapOp>(extend.op.getLoc(), tuples::TupleStreamType::get(builder.getContext()), input.stream, builder.getArrayAttr({columns.createDef(target)}));
-   map.getPredicate().takeBody(extend.op.getExpression());
+   map.getPredicate().takeBody(expression);
    map->setAttr(gpm::kBindAttr, builder.getUnitAttr());
-   if (mlir::failed(rebindReads(map.getPredicate(), input.schema))) return mlir::failure();
    Relation result{map.getResult(), std::move(input.schema)};
    result.schema[extend.target] = target;
    return result;
@@ -279,14 +285,31 @@ mlir::LogicalResult rebindReaders(mlir::ModuleOp module, const gpm::unnest::Patt
 void resolveRelationalInput(mlir::ModuleOp module) {
    auto* ctxt = module->getContext();
    auto& columns = ctxt->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
-   auto resolve = [&](mlir::Type type) -> mlir::Type {
-      return isBindingPlaceholder(type) ? getBindingType(ctxt, mlir::isa<db::NullableType>(type)) : type;
-   };
    module->walk([&](mlir::Operation* op) {
+      if (auto binding = mlir::dyn_cast<gpm::CreateBindingOp>(op)) resolveBinding(binding);
+      if (auto map = mlir::dyn_cast<relalg::MapOp>(op)) {
+         auto results = map.getPredicate().front().getTerminator()->getOperands();
+         for (auto [attr, result] : llvm::zip(map.getComputedCols(), results)) {
+            auto& column = mlir::cast<tuples::ColumnDefAttr>(attr).getColumn();
+            if (isBindingPlaceholder(column.type)) column.type = result.getType();
+         }
+      }
+      static auto canBeUnbound = [](mlir::Operation* op, tuples::ColumnDefAttr def) -> bool {
+         if (mlir::isa<gpm::GPMDialect>(op->getDialect())) return false;
+         auto sources = mlir::dyn_cast_or_null<mlir::ArrayAttr>(def.getFromExisting());
+         if (!sources) return false;
+         if (mlir::isa<relalg::OuterJoinOp, relalg::FullOuterJoinOp, relalg::SingleJoinOp>(op)) return true;
+         return llvm::any_of(sources, [](mlir::Attribute source) {
+            auto ref = mlir::dyn_cast<tuples::ColumnRefAttr>(source);
+            return !ref || isNullable(&ref.getColumn());
+         });
+      };
       op->getAttrDictionary().walk([&](tuples::ColumnDefAttr def) {
-         if (def.getColumn().type) def.getColumn().type = resolve(def.getColumn().type);
+         if (isBindingPlaceholder(def.getColumn().type)) def.getColumn().type = getBindingType(ctxt, canBeUnbound(op, def));
       });
-      if (auto read = mlir::dyn_cast<tuples::GetColumnOp>(op)) read.getResult().setType(resolve(read.getType()));
+      if (auto read = mlir::dyn_cast<tuples::GetColumnOp>(op); read && isBindingPlaceholder(read.getType())) {
+         read.getResult().setType(read.getAttr().getColumn().type);
+      }
       if (!mlir::isa<gpm::TriplePatternOp, gpm::PathOp>(op)) return;
       for (auto name : {"s", "p", "o"}) {
          auto term = op->getAttrOfType<gpm::VariableTermAttr>(name);

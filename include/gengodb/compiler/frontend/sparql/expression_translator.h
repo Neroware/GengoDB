@@ -21,7 +21,7 @@ class ExpressionTranslator {
 
    // A FILTER constraint (!db.nullable<i1>)
    mlir::Value translateConstraint(const ast::Expression& expr, mlir::Value tuple);
-   // A BIND expression (!db.nullable<!variant.variant>, null if the value is unbound)
+   // A BIND expression (!gpm.variable_binding, unbound if the evaluation fails)
    mlir::Value translateBindValue(const ast::Expression& expr, mlir::Value tuple);
    // A non-nullable value expression, e.g. for ORDER BY (!variant.variant)
    mlir::Value translateValue(const ast::Expression& expr, mlir::Value tuple);

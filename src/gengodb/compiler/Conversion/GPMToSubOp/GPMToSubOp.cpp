@@ -15,6 +15,7 @@
 #include "lingodb/compiler/Dialect/util/UtilOps.h"
 #include "lingodb/compiler/Conversion/RelAlgToSubOp/OrderedAttributes.h"
 #include "gengodb/compiler/Conversion/GPMToSubOp/GraphPatternHelper.h"
+#include "gengodb/semantics/Datatypes.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Async/IR/Async.h"
@@ -42,6 +43,7 @@ using namespace lingodb::compiler::dialect;
 using namespace gengodb::compiler::dialect;
 using namespace gengodb::compiler::dialect::gpm::lowering;
 using namespace gengodb::compiler::dialect::gpm::lowering::helpers;
+namespace xsd = gengodb::semantics::xsd;
 using Member = subop::Member;
 using DefMappingCollector = llvm::SmallVector<subop::DefMappingPairT>;
 using GraphIdentity = std::pair<mlir::StringAttr, mlir::StringAttr>;
@@ -310,6 +312,18 @@ class GetBindingOpLowering : public OpConversionPattern<gpm::GetBindingOp> {
       return success();
    }
 };
+class CreateBindingOpLowering : public OpConversionPattern<gpm::CreateBindingOp> {
+   public:
+   using OpConversionPattern<gpm::CreateBindingOp>::OpConversionPattern;
+   LogicalResult matchAndRewrite(gpm::CreateBindingOp op, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override {
+      auto loc = op.getLoc();
+      if (!mlir::isa<db::NullableType>(op.getType())) return op.emitOpError("is not resolved, run --gpm-unnest-patterns first");
+      mlir::Value unspecifiedTag = rewriter.create<mlir::arith::ConstantIntOp>(loc, xsd::to_int32(xsd::Type::Unspecified), 32);
+      mlir::Value isUnspecified = rewriter.create<variant::VariantIsAOp>(loc, rewriter.getI1Type(), adaptor.getValue(), unspecifiedTag);
+      rewriter.replaceOpWithNewOp<db::AsNullableOp>(op, op.getType(), adaptor.getValue(), isUnspecified);
+      return success();
+   }
+};
 class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
    NamedGraphMapper& graphs;
 
@@ -535,6 +549,7 @@ void GPMToSubOpLoweringPass::runOnOperation() {
    patterns.insert<PathLowering>(typeConverter, ctxt, graphs);
    patterns.insert<GpmBindingsCompatibleLowering>(typeConverter, ctxt);
    patterns.insert<GetBindingOpLowering>(typeConverter, ctxt);
+   patterns.insert<CreateBindingOpLowering>(typeConverter, ctxt);
 
    if (failed(applyFullConversion(module, target, std::move(patterns)))) {
       signalPassFailure();

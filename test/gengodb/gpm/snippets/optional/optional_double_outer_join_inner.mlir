@@ -9,7 +9,7 @@ module {
       %5 = relalg.outerjoin %2, %4 (%arg0: !tuples.tuple){
         %true = db.constant(true) : i1
         tuples.return %true : i1
-      }  mapping: {@outerjoin::@cup({type = !db.nullable<!gpm.variable_binding>})=[@vars::@cup]} attributes {impl = "hash", leftHash = [#tuples.columnref<@vars::@person>], bindingCompatible = [1 : i8], nullsEqual = [0 : i8], rightHash = [#tuples.columnref<@bindings::@s>], useHashJoin}
+      }  mapping: {@outerjoin::@cup({type = !gpm.variable_binding})=[@vars::@cup]} attributes {impl = "hash", leftHash = [#tuples.columnref<@vars::@person>], bindingCompatible = [1 : i8], nullsEqual = [0 : i8], rightHash = [#tuples.columnref<@bindings::@s>], useHashJoin}
 
       // right branch: ?person drinks ?drink . OPTIONAL { ?drink asksForMore ?more }
       %6 = gpm.relalg.named_graph column : @graphs_u_3::@ref({type = !gpm.graph_ref<"defaultGraph", "gengodb://sparql/settings/defaultGraph#rdf">})
@@ -19,7 +19,7 @@ module {
       %10 = relalg.outerjoin %7, %9 (%arg0: !tuples.tuple){
         %true = db.constant(true) : i1
         tuples.return %true : i1
-      }  mapping: {@outerjoin_u_1::@more({type = !db.nullable<!gpm.variable_binding>})=[@vars_u_1::@more]} attributes {impl = "hash", leftHash = [#tuples.columnref<@vars_u_1::@drink>], bindingCompatible = [1 : i8], nullsEqual = [0 : i8], rightHash = [#tuples.columnref<@bindings_u_1::@s>], useHashJoin}
+      }  mapping: {@outerjoin_u_1::@more({type = !gpm.variable_binding})=[@vars_u_1::@more]} attributes {impl = "hash", leftHash = [#tuples.columnref<@vars_u_1::@drink>], bindingCompatible = [1 : i8], nullsEqual = [0 : i8], rightHash = [#tuples.columnref<@bindings_u_1::@s>], useHashJoin}
 
       // top-level inner join, combining the two OPTIONAL-bearing branches on ?person
       %11 = relalg.join %5, %10 (%arg0: !tuples.tuple){

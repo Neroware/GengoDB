@@ -14,19 +14,19 @@ class VariableReference;
 using VariableMapping = std::map<std::string, std::shared_ptr<VariableReference>>;
 
 enum class VariableKind : uint8_t {
-    BINDING,
-    VALUE,
+    BINDING,                        // SPARQL variable or term which may be unbound (!gpm.variable_binding)
+    VALUE,                          // result of a relational operator (!variant.variant)
+    NULLABLE_VALUE,                 // like VALUE, but may be null (!db.nullable<!variant.variant>)
 };
 
 class VariableReference {
     public:
-    VariableReference(std::string scope, std::string name, VariableKind kind, bool nullable) 
-        : scope(std::move(scope)), name(std::move(name)), kind(kind), nullable(nullable) {}
+    VariableReference(std::string scope, std::string name, VariableKind kind)
+        : scope(std::move(scope)), name(std::move(name)), kind(kind) {}
 
     std::string scope;
     std::string name;
     VariableKind kind;
-    bool nullable;
 
     mlir::Type getType(mlir::MLIRContext* context) const;
     lingodb::compiler::dialect::tuples::ColumnDefAttr createDef(mlir::OpBuilder& builder, lingodb::compiler::dialect::tuples::ColumnManager& columnManager) const;

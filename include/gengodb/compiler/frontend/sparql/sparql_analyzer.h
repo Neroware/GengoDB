@@ -22,7 +22,7 @@ std::string uriAlias(const std::string& uri);
  * - The first occurrence of a variable (in canonical order) defines its column, all later occurrences refer
  *   to it, also inside of nested and OPTIONAL group graph patterns.
  * - Every UNION branch defines the variables it binds first in a column scope of its own; the branches are
- *   merged left-deep into new columns, which are nullable if only some branches bind the variable.
+ *   merged left-deep into new columns, which are unbound for the branches that do not bind the variable.
  * - FILTERs see the variables bound by their group, the FILTERs of an OPTIONAL group additionally those
  *   bound by the preceding elements of the enclosing group. BIND sees the preceding elements of its group.
  *   Variables that are not visible evaluate to the unbound term.
@@ -64,7 +64,7 @@ class SparqlAnalyzer {
    VariableMapping resolve(const ast::Expression& expression, const std::set<std::string>& visible, bool all);
    void analyzeSolutionModifiers(const ast::SelectQuery& select, ast::BoundQuery& result);
    std::shared_ptr<ast::BoundAggregation> analyzeGrouping(const ast::SolutionModifier& modifier, const location& loc, VariableMapping& visible);
-   std::shared_ptr<VariableReference> computeArgument(ast::BoundAggregation& aggregation, const std::shared_ptr<ast::Expression>& expression, bool nullable, const std::string& prefix);
+   std::shared_ptr<VariableReference> computeArgument(ast::BoundAggregation& aggregation, const std::shared_ptr<ast::Expression>& expression, VariableKind kind, const std::string& prefix);
    std::shared_ptr<VariableReference> bindAggregate(ast::BoundAggregation& aggregation, const ast::AggregateExpression& aggregate);
    ast::BoundExpression bindExpression(const std::shared_ptr<ast::Expression>& expression, const VariableMapping& visible, ast::BoundAggregation* aggregation);
 

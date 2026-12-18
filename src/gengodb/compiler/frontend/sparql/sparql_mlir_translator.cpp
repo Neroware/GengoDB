@@ -164,7 +164,7 @@ class SparqlMLIRTranslator {
         for (const auto& computation : computations) {
             auto translator = expressionTranslator(computation.value.resolution);
             const auto& expression = *computation.value.expression;
-            values.push_back(computation.target->nullable ? translator.translateBindValue(expression, tuple) : translator.translateValue(expression, tuple));
+            values.push_back(computation.target->kind == VariableKind::BINDING ? translator.translateBindValue(expression, tuple) : translator.translateValue(expression, tuple));
         }
         builder.create<tuples::ReturnOp>(loc, values);
         return mapOp.getResult();

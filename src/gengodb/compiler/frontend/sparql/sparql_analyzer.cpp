@@ -272,7 +272,7 @@ void SparqlAnalyzer::analyzeSolutionModifiers(const ast::SelectQuery& select, as
                 visible[name] = bound.resolution.at(variable->name);
             } else {
                 if (selectScope.empty()) selectScope = context.getUniqueScope("select");
-                auto target = std::make_shared<VariableReference>(selectScope, name, VariableKind::VALUE, true);
+                auto target = std::make_shared<VariableReference>(selectScope, name, VariableKind::BINDING);
                 result.selectExpressions.push_back({target, std::move(bound)});
                 visible[name] = target;
             }
@@ -308,7 +308,7 @@ void SparqlAnalyzer::analyzeSolutionModifiers(const ast::SelectQuery& select, as
             key.column = it->second;
         } else {
             if (keyScope.empty()) keyScope = context.getUniqueScope("orderby");
-            key.column = std::make_shared<VariableReference>(keyScope, "key" + std::to_string(i), VariableKind::VALUE, false);
+            key.column = std::make_shared<VariableReference>(keyScope, "key" + std::to_string(i), VariableKind::VALUE);
             auto bound = bindExpression(condition.expression, visible, result.aggregation.get());
             key.expression = std::move(bound.expression);
             key.resolution = std::move(bound.resolution);
@@ -332,14 +332,14 @@ std::shared_ptr<ast::BoundAggregation> SparqlAnalyzer::analyzeGrouping(const ast
             name = condition->alias->name;
             if (context.lookup(name)) throw SparqlSemanticError("GROUP BY alias ?" + name + " is already in scope in the WHERE clause", condition->alias->loc);
             if (visible.count(name)) throw SparqlSemanticError("GROUP BY alias ?" + name + " is defined twice", condition->alias->loc);
-            key = computeArgument(*aggregation, expression, true, "key");
+            key = computeArgument(*aggregation, expression, VariableKind::BINDING, "key");
         } else if (const auto* variable = variableOf(*expression)) {
             name = variable->name;
             if (visible.count(name)) continue;
             key = context.lookup(name);
-            if (!key) key = computeArgument(*aggregation, expression, true, "key");
+            if (!key) key = computeArgument(*aggregation, expression, VariableKind::BINDING, "key");
         } else {
-            key = computeArgument(*aggregation, expression, true, "key");
+            key = computeArgument(*aggregation, expression, VariableKind::BINDING, "key");
         }
         if (std::find(aggregation->groupKeys.begin(), aggregation->groupKeys.end(), key) == aggregation->groupKeys.end()) aggregation->groupKeys.push_back(key);
         if (!name.empty()) visible[name] = key;
@@ -347,11 +347,11 @@ std::shared_ptr<ast::BoundAggregation> SparqlAnalyzer::analyzeGrouping(const ast
     return aggregation;
 }
 
-std::shared_ptr<VariableReference> SparqlAnalyzer::computeArgument(ast::BoundAggregation& aggregation, const std::shared_ptr<ast::Expression>& expression, bool nullable, const std::string& prefix) {
+std::shared_ptr<VariableReference> SparqlAnalyzer::computeArgument(ast::BoundAggregation& aggregation, const std::shared_ptr<ast::Expression>& expression, VariableKind kind, const std::string& prefix) {
     for (const auto& computation : aggregation.arguments) {
-        if (computation.target->nullable == nullable && sameExpression(*computation.value.expression, *expression)) return computation.target;
+        if (computation.target->kind == kind && sameExpression(*computation.value.expression, *expression)) return computation.target;
     }
-    auto target = std::make_shared<VariableReference>(aggregationScope, prefix + std::to_string(aggregation.arguments.size()), VariableKind::VALUE, nullable);
+    auto target = std::make_shared<VariableReference>(aggregationScope, prefix + std::to_string(aggregation.arguments.size()), kind);
     aggregation.arguments.push_back({target, {expression, resolve(*expression, {}, true)}});
     return target;
 }
@@ -366,17 +366,17 @@ std::shared_ptr<VariableReference> SparqlAnalyzer::bindAggregate(ast::BoundAggre
         if (containsAggregate(*argument)) throw SparqlSemanticError("aggregates must not be nested", argument->loc);
         if (const auto* variable = variableOf(*argument)) {
             bound.argument = context.lookup(variable->name);
-            if (!bound.argument) bound.argument = computeArgument(aggregation, argument, true, "arg");
+            if (!bound.argument) bound.argument = computeArgument(aggregation, argument, VariableKind::BINDING, "arg");
         } else {
             bool poisons = aggregate.aggregateType == ast::AggregateType::SUM || aggregate.aggregateType == ast::AggregateType::AVG;
-            bound.argument = computeArgument(aggregation, argument, !poisons, "arg");
+            bound.argument = computeArgument(aggregation, argument, poisons ? VariableKind::VALUE : VariableKind::BINDING, "arg");
         }
     }
     for (const auto& existing : aggregation.aggregates) {
         if (existing.function == bound.function && existing.distinct == bound.distinct && existing.separator == bound.separator && existing.argument == bound.argument) return existing.result;
     }
     bool nullable = bound.function == ast::AggregateType::MIN || bound.function == ast::AggregateType::MAX || bound.function == ast::AggregateType::SAMPLE;
-    bound.result = std::make_shared<VariableReference>(aggregationScope, "agg" + std::to_string(aggregation.aggregates.size()), VariableKind::VALUE, nullable);
+    bound.result = std::make_shared<VariableReference>(aggregationScope, "agg" + std::to_string(aggregation.aggregates.size()), nullable ? VariableKind::NULLABLE_VALUE : VariableKind::VALUE);
     aggregation.aggregates.push_back(bound);
     return bound.result;
 }
@@ -517,7 +517,7 @@ ast::BoundTerm SparqlAnalyzer::bindTerm(const ast::Term& term) {
             result.kind = ast::BoundTerm::Kind::VARIABLE;
             result.variable = context.lookup(name);
             if (!result.variable) {
-                result.variable = std::make_shared<VariableReference>(variableScope, name, VariableKind::BINDING, false);
+                result.variable = std::make_shared<VariableReference>(variableScope, name, VariableKind::BINDING);
                 result.isDefinition = true;
                 context.define(result.variable);
             }
@@ -581,15 +581,7 @@ std::shared_ptr<ast::BoundUnion> SparqlAnalyzer::analyzeUnion(const ast::UnionGr
             };
             auto left = find(merged);
             auto rightColumn = find(right);
-            VariableKind kind = (left ? left : rightColumn)->kind;
-            bool nullable = !left || !rightColumn;
-            for (const auto& column : {left, rightColumn}) {
-                if (column && column->nullable) {
-                nullable = true;
-                kind = column->kind;
-                }
-            }
-            auto column = std::make_shared<VariableReference>(scope, name, kind, nullable);
+            auto column = std::make_shared<VariableReference>(scope, name, VariableKind::BINDING);
             merge.columns.push_back({column, left, rightColumn});
             next.variables[name] = column;
             next.order.push_back(name);
@@ -634,7 +626,7 @@ std::shared_ptr<ast::BoundExtend> SparqlAnalyzer::analyzeBind(const ast::BindPat
         throw SparqlUnsupportedError("BIND target ?" + name + " is also bound outside of its group graph pattern (not supported yet)", bind.variable->loc);
     auto result = std::make_shared<ast::BoundExtend>(bind.loc, bind.expression);
     result->resolution = resolve(*bind.expression, state.bound, false);
-    result->target = std::make_shared<VariableReference>(context.getUniqueScope("bind"), name, VariableKind::VALUE, true);
+    result->target = std::make_shared<VariableReference>(context.getUniqueScope("bind"), name, VariableKind::BINDING);
     context.define(result->target);
     state.bound.insert(name);
     return result;

@@ -192,6 +192,7 @@ def ExtendOp : GPM_Op<"extend", [Pure,GPMOperator]> {
   let extraClassDeclaration = [{
     lingodb::compiler::dialect::relalg::ColumnSet getCreatedVariables();
   }];
+  let hasRegionVerifier = 1;
 }
 
 def BindingsCompatibleOp : GPM_Op<"bindings_compatible", [Pure,DeclareOpInterfaceMethods<Relalg_CmpOpInterface, ["isBindingCompatiblePred"]>]> {
@@ -206,6 +207,14 @@ def GetBindingOp : GPM_Op<"get_binding", [Pure]> {
   let arguments = (ins AnyType:$var);
   let results = (outs Variant:$result);
   let assemblyFormat = [{ $var custom<BindingType>(type($var)) `->` type($result) attr-dict }];
+}
+
+def CreateBindingOp : GPM_Op<"create_binding", [Pure]> {
+  let summary = "cast variant to binding";
+  let arguments = (ins Variant:$value);
+  let results = (outs AnyType:$result);
+  let assemblyFormat = [{ $value `->` type($result) attr-dict }];
+  let hasVerifier = 1;
 }
 
 #endif // GENGODB_DIALECT_GPM_IR_GPMOPS
