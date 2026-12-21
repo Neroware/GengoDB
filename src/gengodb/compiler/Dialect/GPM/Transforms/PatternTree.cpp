@@ -89,6 +89,7 @@ class PatternReader {
         return group;
     }
     mlir::LogicalResult readElement(mlir::Operation* op, Group& group) {
+        if (mlir::isa<gpm::PathOp>(op) && fuzzyDepth > 0) return op->emitOpError("is not supported inside a fuzzy graph pattern");
         if (mlir::isa<gpm::TriplePatternOp, gpm::PathOp>(op)) {
             group.elements.push_back({readLeaf(op)});
             return mlir::success();
@@ -121,7 +122,20 @@ class PatternReader {
             group.elements.push_back({Extend{extend, target}});
             return mlir::success();
         }
-        if (mlir::isa<gpm::FuzzyGraphPatternOp>(op)) return op->emitOpError("TRUTH OF patterns are not supported by gpm-unnest-patterns");
+        if (auto fuzzy = mlir::dyn_cast<gpm::FuzzyGraphPatternOp>(op)) {
+            fuzzyDepth++;
+            auto body = readRegion(fuzzy.getPattern(), fuzzy.getLoc());
+            fuzzyDepth--;
+            if (mlir::failed(body)) return mlir::failure();
+            Fuzzy result{fuzzy.getLoc(), std::move(*body), fuzzy.getNorm(), fuzzy.getHedge(), {}, nullptr};
+            if (auto threshold = fuzzy.getThreshold()) result.threshold = threshold->convertToFloat();
+            if (auto target = fuzzy.getTruthDegrAttr()) {
+                result.target = &target.getColumn();
+                variables.insert(result.target);
+            }
+            group.elements.push_back({std::move(result)});
+            return mlir::success();
+        }
         return op->emitOpError("is not supported by gpm-unnest-patterns");
     }
     Leaf readLeaf(mlir::Operation* op) {
@@ -211,6 +225,7 @@ class PatternReader {
     tuples::ColumnManager& columns;
     llvm::DenseSet<Variable> variables;
     llvm::StringMap<Variable> blankNodes;
+    unsigned fuzzyDepth = 0;
 };
 
 class Printer {
@@ -252,6 +267,14 @@ class Printer {
             out << "\n";
             print(branch, indent + 2);
         }
+    }
+    void print(const Fuzzy& fuzzy, unsigned indent) {
+        line(indent) << "fuzzy norm=" << gpm::stringifyTNorm(fuzzy.norm);
+        if (fuzzy.hedge) os << " hedge=" << gpm::stringifyHedge(*fuzzy.hedge);
+        if (fuzzy.threshold) os << " threshold=" << *fuzzy.threshold;
+        if (fuzzy.target) os << " target=" << variable(fuzzy.target);
+        os << "\n";
+        print(fuzzy.body, indent + 1);
     }
     llvm::raw_ostream& line(unsigned indent) { return os.indent(2 * indent); }
     std::string variable(Variable column) {

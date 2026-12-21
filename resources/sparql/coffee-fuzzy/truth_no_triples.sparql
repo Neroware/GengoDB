@@ -1,0 +1,9 @@
+# A TRUTH block without any triple has degree 1.0.
+PREFIX ex: <http://example.org/>
+SELECT ?p ?x ?t
+{
+    GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
+        ?p ex:type ex:Person .
+        TRUTH ?t OF { BIND(1 AS ?x) }
+    }
+}

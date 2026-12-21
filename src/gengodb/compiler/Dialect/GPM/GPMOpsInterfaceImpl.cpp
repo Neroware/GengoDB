@@ -134,6 +134,15 @@ mlir::LogicalResult verifyGraphPatternBody(mlir::Operation* op) {
     if (!valid) {
         return op->emitOpError("A graph pattern must only contain triples, nested graph patterns, FILTER or BIND expressions.");
     }
+    for (mlir::Operation& nested : patternOp.getPattern().getOps()) {
+        if (!mlir::isa<gpm::TriplePatternOp, gpm::PathOp>(nested)) continue;
+        for (auto term : filterVariableTerms(&nested, false)) {
+            auto def = mlir::cast<VariableTermAttr>(term.getValue()).getProducedBinding();
+            if (!mlir::isa_and_nonnull<gpm::VariableBindingType>(def.getColumn().type)) {
+                return nested.emitOpError("variable ") << def.getName() << " of a graph pattern must be of type !gpm.variable_binding";
+            }
+        }
+    }
     return mlir::success();
 }
 
@@ -159,8 +168,8 @@ mlir::LogicalResult verifyUnionMapping(mlir::Operation* op, mlir::ArrayAttr mapp
         if (unitSides == 2) {
             return op->emitOpError("a mapping entry must be bound by at least one branch");
         }
-        if (unitSides == 1 && !mlir::isa<lingodb::compiler::dialect::db::NullableType>(colDef.getColumn().type)) {
-            return op->emitOpError("a mapping entry bound by only one branch must be nullable");
+        if (!mlir::isa_and_nonnull<gpm::VariableBindingType>(colDef.getColumn().type)) {
+            return op->emitOpError("a mapping entry must be of type !gpm.variable_binding");
         }
     }
     return mlir::success();

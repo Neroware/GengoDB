@@ -8,6 +8,7 @@
 #include "gengodb/compiler/Dialect/Variant/VariantDialect.h"
 #include "gengodb/compiler/frontend/sparql/driver.h"
 #include "gengodb/compiler/frontend/sparql/expression_translator.h"
+#include "gengodb/compiler/frontend/sparql/frontend_error.h"
 #include "gengodb/compiler/frontend/sparql/sparql_analyzer.h"
 #include "gengodb/compiler/frontend/sparql/sparql_canonicalizer.h"
 #include "gengodb/compiler/frontend/sparql/term_resolver.h"
@@ -164,7 +165,7 @@ class SparqlMLIRTranslator {
         for (const auto& computation : computations) {
             auto translator = expressionTranslator(computation.value.resolution);
             const auto& expression = *computation.value.expression;
-            values.push_back(computation.target->nullable ? translator.translateBindValue(expression, tuple) : translator.translateValue(expression, tuple));
+            values.push_back(computation.target->kind == VariableKind::BINDING ? translator.translateBindValue(expression, tuple) : translator.translateValue(expression, tuple));
         }
         builder.create<tuples::ReturnOp>(loc, values);
         return mapOp.getResult();
@@ -354,16 +355,19 @@ class SparqlMLIRTranslator {
         } else {
             patternOp = builder.create<gpm::BasicGraphPatternOp>(loc, streamType(), input);
         }
+        translatePatternBody(group, patternOp->getRegion(0));
+        return patternOp->getResult(0);
+    }
+
+    void translatePatternBody(const ast::BoundGroup& group, mlir::Region& region) {
+        auto loc = locOf(group.loc);
         auto* block = new mlir::Block;
         mlir::Value stream = block->addArgument(streamType(), loc);
-        patternOp->getRegion(0).push_back(block);
-        {
-            mlir::OpBuilder::InsertionGuard guard(builder);
-            builder.setInsertionPointToStart(block);
-            for (const auto& element : group.elements) stream = translateElement(*element, stream);
-            builder.create<tuples::ReturnOp>(loc, stream);
-        }
-        return patternOp->getResult(0);
+        region.push_back(block);
+        mlir::OpBuilder::InsertionGuard guard(builder);
+        builder.setInsertionPointToStart(block);
+        for (const auto& element : group.elements) stream = translateElement(*element, stream);
+        builder.create<tuples::ReturnOp>(loc, stream);
     }
 
     mlir::Value translateElement(const ast::BoundPattern& element, mlir::Value stream) {
@@ -372,6 +376,7 @@ class SparqlMLIRTranslator {
             case ast::BoundPatternType::PATH: return translatePath(as<ast::BoundPath>(element), stream);
             case ast::BoundPatternType::GROUP: return translateGroup(as<ast::BoundGroup>(element), stream);
             case ast::BoundPatternType::UNION: return translateUnion(as<ast::BoundUnion>(element), stream);
+            case ast::BoundPatternType::TRUTH: return translateTruth(as<ast::BoundTruth>(element), stream);
             case ast::BoundPatternType::FILTER: return translateFilter(as<ast::BoundFilter>(element), stream);
             case ast::BoundPatternType::EXTEND: return translateExtend(as<ast::BoundExtend>(element), stream);
         }
@@ -423,6 +428,33 @@ class SparqlMLIRTranslator {
             merged = builder.create<gpm::BagOp>(locOf(unionPattern.loc), streamType(), merged, branches[i + 1], builder.getArrayAttr(mapping));
         }
         return merged;
+    }
+
+    static gpm::TNorm tnormOf(ast::TNormType tnorm) {
+        switch (tnorm) {
+            case ast::TNormType::PRODUCT: return gpm::TNorm::product;
+        }
+        llvm_unreachable("invalid TNormType");
+    }
+
+    static gpm::Hedge hedgeOf(ast::HedgeType hedge) {
+        switch (hedge) {
+            case ast::HedgeType::VERY: return gpm::Hedge::very;
+            case ast::HedgeType::EXTREMELY: return gpm::Hedge::extremely;
+            case ast::HedgeType::MORE_OR_LESS: return gpm::Hedge::more_or_less;
+            case ast::HedgeType::NOT: return gpm::Hedge::negation;
+            case ast::HedgeType::CUSTOM: break;
+        }
+        llvm_unreachable("custom hedges are rejected by the analyzer");
+    }
+
+    mlir::Value translateTruth(const ast::BoundTruth& truth, mlir::Value stream) {
+        auto target = truth.target ? truth.target->createDef(builder, colMgr) : tuples::ColumnDefAttr();
+        auto threshold = truth.threshold ? builder.getF32FloatAttr(*truth.threshold) : mlir::FloatAttr();
+        auto hedge = truth.hedge ? gpm::HedgeAttr::get(ctxt, hedgeOf(*truth.hedge)) : gpm::HedgeAttr();
+        auto fuzzyOp = builder.create<gpm::FuzzyGraphPatternOp>(locOf(truth.loc), streamType(), stream, gpm::TNormAttr::get(ctxt, tnormOf(truth.tnorm)), target, threshold, hedge);
+        translatePatternBody(*truth.pattern, fuzzyOp.getPattern());
+        return fuzzyOp.getRes();
     }
 
     ExpressionTranslator expressionTranslator(const VariableMapping& resolution) {

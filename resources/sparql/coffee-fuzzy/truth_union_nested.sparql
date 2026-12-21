@@ -1,0 +1,12 @@
+# Three UNION branches, one of them only a negated nested block: that branch contributes its hedged degree.
+# Expected: eats rows d, drinks rows 1 - d (bob/coffee 0.1), likes rows d; all multiplied by the Person degree.
+PREFIX ex: <http://example.org/>
+SELECT ?p ?x ?t
+{
+    GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
+        TRUTH ?t OF {
+            ?p ex:type ex:Person .
+            { ?p ex:eats ?x . } UNION { TRUTH OF NOT { ?p ex:drinks ?x . } } UNION { ?p ex:likes ?x . }
+        }
+    }
+}

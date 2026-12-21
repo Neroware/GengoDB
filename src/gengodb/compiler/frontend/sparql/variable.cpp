@@ -11,8 +11,12 @@ namespace gpm = gengodb::compiler::dialect::gpm;
 namespace variant = gengodb::compiler::dialect::variant;
 
 mlir::Type VariableReference::getType(mlir::MLIRContext* context) const {
-    mlir::Type type = kind == VariableKind::BINDING ? mlir::Type(gpm::VariableBindingType::get(context)) : mlir::Type(variant::VariantType::get(context));
-    return nullable ? mlir::Type(db::NullableType::get(context, type)) : type;
+    switch (kind) {
+        case VariableKind::BINDING: return gpm::VariableBindingType::get(context);
+        case VariableKind::VALUE: return variant::VariantType::get(context);
+        case VariableKind::NULLABLE_VALUE: return db::NullableType::get(context, variant::VariantType::get(context));
+    }
+    llvm_unreachable("invalid VariableKind");
 }
 
 tuples::ColumnDefAttr VariableReference::createDef(mlir::OpBuilder& builder, tuples::ColumnManager& columnManager) const {

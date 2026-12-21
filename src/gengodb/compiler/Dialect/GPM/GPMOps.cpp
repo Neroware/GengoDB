@@ -2,6 +2,7 @@
 
 #include "gengodb/compiler/Dialect/GPM/IR/GPMDialect.h"
 
+#include "lingodb/compiler/Dialect/DB/IR/DBOps.h"
 #include "lingodb/compiler/Dialect/TupleStream/TupleStreamOps.h"
 
 #include "mlir/IR/DialectImplementation.h"
@@ -363,10 +364,32 @@ mlir::LogicalResult verifyExpansionTerms(mlir::Operation* op, mlir::Attribute an
     if (auto threshold = getThreshold(); threshold && !(threshold->convertToFloat() >= 0.0f && threshold->convertToFloat() <= 1.0f)) {
         return emitOpError("threshold must be in [0, 1]");
     }
+    if (auto degree = getTruthDegrAttr(); degree && !mlir::isa_and_nonnull<gpm::VariableBindingType>(degree.getColumn().type)) {
+        return emitOpError("truth degree column must be of type !gpm.variable_binding");
+    }
     return gpm::detail::verifyGraphPatternBody(getOperation());
 }
 ::mlir::LogicalResult gpm::BagOp::verify() {
     return gpm::detail::verifyUnionMapping(getOperation(), getMapping());
+}
+::mlir::LogicalResult gpm::ExtendOp::verifyRegions() {
+    if (!mlir::isa_and_nonnull<gpm::VariableBindingType>(getComputed().getColumn().type)) {
+        return emitOpError("computed column must be of type !gpm.variable_binding");
+    }
+    auto& body = getExpression().front();
+    auto returnOp = body.empty() ? tuples::ReturnOp() : mlir::dyn_cast<tuples::ReturnOp>(body.back());
+    if (!returnOp || returnOp.getNumOperands() != 1 || !mlir::isa<gpm::VariableBindingType>(returnOp.getOperand(0).getType())) {
+        return emitOpError("expression must return a single !gpm.variable_binding");
+    }
+    return mlir::success();
+}
+::mlir::LogicalResult gpm::CreateBindingOp::verify() {
+    auto type = getResult().getType();
+    auto nullable = mlir::dyn_cast<db::NullableType>(type);
+    if (!mlir::isa<gpm::VariableBindingType>(type) && !(nullable && mlir::isa<variant::VariantType>(nullable.getType()))) {
+        return emitOpError("result must be a !gpm.variable_binding or a !db.nullable<!variant.variant>");
+    }
+    return mlir::success();
 }
 
 #define GET_OP_CLASSES

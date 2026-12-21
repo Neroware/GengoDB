@@ -2,6 +2,7 @@
 #define GENGODB_COMPILER_FRONTEND_SPARQL_AST_BOUND_BOUND_PATTERN_H
 
 #include "gengodb/compiler/frontend/sparql/ast/expression.h"
+#include "gengodb/compiler/frontend/sparql/ast/graph_pattern.h"
 #include "gengodb/compiler/frontend/sparql/generated/location.hh"
 #include "gengodb/compiler/frontend/sparql/variable.h"
 
@@ -38,6 +39,7 @@ enum class BoundPatternType : uint8_t {
     PATH,
     GROUP,
     UNION,
+    TRUTH,
     FILTER,
     EXTEND,
 };
@@ -74,6 +76,7 @@ class BoundPath : public BoundPattern {
 enum class GroupKind : uint8_t {
     BASIC,
     OPTIONAL,
+    FUZZY,
 };
 
 class BoundGroup : public BoundPattern {
@@ -104,6 +107,23 @@ class BoundUnion : public BoundPattern {
 
     std::vector<std::shared_ptr<BoundGroup>> branches;
     std::vector<UnionMerge> merges;
+};
+
+enum class TNormType : uint8_t {
+    PRODUCT,
+};
+
+// TRUTH (?target | threshold)? OF hedge? { pattern }
+class BoundTruth : public BoundPattern {
+    public:
+    static constexpr BoundPatternType cType = BoundPatternType::TRUTH;
+    explicit BoundTruth(location loc) : BoundPattern(cType, loc) {}
+
+    std::shared_ptr<BoundGroup> pattern;
+    std::optional<HedgeType> hedge;
+    TNormType tnorm = TNormType::PRODUCT;
+    std::shared_ptr<VariableReference> target;
+    std::optional<float> threshold;
 };
 
 class BoundFilter : public BoundPattern {

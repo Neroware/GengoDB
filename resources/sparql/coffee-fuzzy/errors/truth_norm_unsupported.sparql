@@ -1,10 +1,11 @@
 # Expected to fail: only the product t-norm is supported so far.
 PREFIX ex: <http://example.org/>
+PREFIX frdf: <https://www.forsocialrobots.de/ontologies/fuzzy-rdf-syntax-ns.rdf#>
 SELECT ?p ?t
 {
     GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
         TRUTH ?t OF {
-            FUZZY_NORM <https://example.org/goedel_norm>
+            FUZZY_TNORM frdf:MinNorm
             ?p ex:drinks ex:coffee .
         }
     }

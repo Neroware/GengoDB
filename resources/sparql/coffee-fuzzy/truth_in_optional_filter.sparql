@@ -1,0 +1,10 @@
+# A TRUTH block inside an OPTIONAL, with a FILTER on its truth variable as the OPTIONAL condition.
+# Expected: anna, steve, carla with null ?d ?t; bob with coffee 0.9, beer 0.5 and the crisp drinks 1.0 (tea, soda, miso dropped).
+PREFIX ex: <http://example.org/>
+SELECT ?p ?d ?t
+{
+    GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
+        ?p ex:type ex:Person .
+        OPTIONAL { TRUTH ?t OF { ?p ex:drinks ?d . } FILTER(?t > 0.45) }
+    }
+}

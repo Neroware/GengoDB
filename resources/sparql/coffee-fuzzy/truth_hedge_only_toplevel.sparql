@@ -1,0 +1,9 @@
+# Without a truth variable or threshold, a TRUTH block that is not nested in another one has no effect: it is a plain BGP.
+# Expected: same rows as { ?p ex:drinks ex:coffee }.
+PREFIX ex: <http://example.org/>
+SELECT ?p
+{
+    GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
+        TRUTH OF VERY { ?p ex:drinks ex:coffee . }
+    }
+}

@@ -1,0 +1,11 @@
+# UNION branches with a different number of triples: each row has the degree of its own branch.
+# Expected: drinks rows of bob 0.95 * d (coffee 0.855), eats rows the plain degree (bob/steak 0.3, steve/sushi 0.5).
+PREFIX ex: <http://example.org/>
+SELECT ?p ?x ?t
+{
+    GRAPH <file://resources/ttl/coffee-fuzzy/coffee.fttl#rdf> {
+        TRUTH ?t OF {
+            { ?p ex:drinks ?x . ?p ex:type ex:Person . } UNION { ?p ex:eats ?x . }
+        }
+    }
+}

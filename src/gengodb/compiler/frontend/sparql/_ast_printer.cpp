@@ -138,6 +138,17 @@ std::string dumpPath(const PropertyPath& path) {
    throw std::logic_error("dump: invalid PathType");
 }
 
+std::string dumpHedge(const Hedge& hedge) {
+   switch (hedge.hedgeType) {
+      case HedgeType::VERY: return "(hedge very)";
+      case HedgeType::EXTREMELY: return "(hedge extremely)";
+      case HedgeType::MORE_OR_LESS: return "(hedge more-or-less)";
+      case HedgeType::NOT: return "(hedge not)";
+      case HedgeType::CUSTOM: return "(hedge " + dumpTerm(*hedge.iri) + ")";
+   }
+   throw std::logic_error("dump: invalid HedgeType");
+}
+
 std::string dumpGraphPattern(const GraphPattern& pattern) {
    switch (pattern.patternType) {
       case GraphPatternType::GROUP: return "(group" + dumpList(static_cast<const GroupGraphPattern&>(pattern).elements) + ")";
@@ -152,6 +163,10 @@ std::string dumpGraphPattern(const GraphPattern& pattern) {
       case GraphPatternType::BIND: {
          const auto& bind = static_cast<const BindPattern&>(pattern);
          return "(bind " + dump(*bind.expression) + " " + dumpTerm(*bind.variable) + ")";
+      }
+      case GraphPatternType::TRUTH: {
+         const auto& truth = static_cast<const TruthGraphPattern&>(pattern);
+         return "(truth" + (truth.target ? " " + dumpTerm(*truth.target) : "") + (truth.hedge ? " " + dumpHedge(*truth.hedge) : "") + (truth.tnorm ? " (tnorm " + dumpTerm(*truth.tnorm) + ")" : "") + " " + dump(*truth.pattern) + ")";
       }
    }
    throw std::logic_error("dump: invalid GraphPatternType");
@@ -231,6 +246,7 @@ std::string dump(const AstNode& node) {
          throw std::logic_error("dump: invalid OrderType");
       }
       case NodeType::GRAPH_PATTERN: return dumpGraphPattern(static_cast<const GraphPattern&>(node));
+      case NodeType::HEDGE: return dumpHedge(static_cast<const Hedge&>(node));
       case NodeType::TRIPLE_PATTERN: {
          const auto& triple = static_cast<const TriplePattern&>(node);
          std::string predicate = triple.path ? dumpPath(*triple.path) : dumpTerm(*triple.predicate);
