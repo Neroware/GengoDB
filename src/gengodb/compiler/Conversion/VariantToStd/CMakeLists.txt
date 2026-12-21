@@ -6,6 +6,7 @@ add_mlir_conversion_library(MLIRVariantToStd
 
         DEPENDS
         variant-rt-defs
+        resource-rt-defs
 
         LINK_COMPONENTS
         Core

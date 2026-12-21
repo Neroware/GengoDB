@@ -16,6 +16,7 @@
 #include "lingodb/compiler/runtime/StringRuntime.h"
 #include "lingodb/gengodb/runtime/Variant.h"
 #include "lingodb/gengodb/runtime/GraphData.h"
+#include "lingodb/gengodb/runtime/Resource.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlow.h"

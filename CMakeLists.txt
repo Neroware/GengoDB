@@ -136,6 +136,7 @@ gen_rt_def(graph-rt-defs "../../gengodb/runtime/Graph.h")
 gen_rt_def(builtin-graph-rt-defs "../../gengodb/runtime/BuiltinGraphs.h")
 gen_rt_def(graph-data-rt-defs "../../gengodb/runtime/GraphData.h")
 gen_rt_def(variant-rt-defs "../../gengodb/runtime/Variant.h")
+gen_rt_def(resource-rt-defs "../../gengodb/runtime/Resource.h")
 message("cpp files ${runtime_funcs_ptr_libs}")
 string(REPLACE " " ";" runtime_funcs_ptr_libs "${runtime_funcs_ptr_libs}")
 

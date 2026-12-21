@@ -42,6 +42,7 @@ add_library(runtime OBJECT
         ../gengodb/runtime/GengoDBGraph.cpp
         ../gengodb/runtime/GraphData.cpp
         ../gengodb/runtime/Variant.cpp
+        ../gengodb/runtime/Resource.cpp
 )
 set(COMPILE_DEFS "")
 if (ENABLE_GPU_BACKEND)

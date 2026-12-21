@@ -12,6 +12,7 @@ add_mlir_conversion_library(MLIRDBToArrowStd
         decimal-rt-defs
         ht-rt-defs
         variant-rt-defs
+        resource-rt-defs
         LINK_COMPONENTS
         Core
 
