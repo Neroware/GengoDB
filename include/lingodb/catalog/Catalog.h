@@ -19,7 +19,8 @@ class CatalogEntry {
       LINGODB_HASH_INDEX_ENTRY = 2,
       C_FUNCTION_ENTRY = 3,
       GENGODB_GRAPH_ENTRY = 4,
-      GENGODB_NODE_INDEX_ENTRY = 5
+      GENGODB_NODE_INDEX_ENTRY = 5,
+      GENGODB_DATASET_ENTRY = 6
    };
 
    protected:
