@@ -6,6 +6,7 @@
 #include "lingodb/catalog/Types.h"
 #include "lingodb/utility/Serialization.h"
 
+#include "gengodb/catalog/DatasetCatalogEntry.h"
 #include "gengodb/catalog/GraphCatalogEntry.h"
 #include "gengodb/catalog/GraphNodeIndexCatalogEntry.h"
 
@@ -46,6 +47,8 @@ std::shared_ptr<CatalogEntry> CatalogEntry::deserialize(lingodb::utility::Deseri
          return RDFGraphCatalogEntry::deserialize(deserializer);
       case CatalogEntryType::GENGODB_NODE_INDEX_ENTRY:
          return GraphNodeIndexCatalogEntry::deserialize(deserializer);
+      case CatalogEntryType::GENGODB_DATASET_ENTRY:
+         return DatasetCatalogEntry::deserialize(deserializer);
       default:
          throw std::runtime_error("deserialize: unknown catalog entry type");
    }

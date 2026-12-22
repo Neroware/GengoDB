@@ -3,6 +3,7 @@
 
 #include "gengodb/compiler/frontend/sparql/ast/bound/bound_pattern.h"
 #include "gengodb/compiler/frontend/sparql/ast/query_node.h"
+#include "gengodb/compiler/frontend/sparql/dataset.h"
 
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/OwningOpRef.h"
@@ -16,8 +17,6 @@ class MLIRContext;
 } // namespace mlir
 
 namespace gengodb::sparql {
-
-inline constexpr const char* kDefaultRdfGraph = "gengodb://sparql/settings/defaultGraph#rdf";
 
 void registerSparqlToGpmDialects(mlir::MLIRContext& context);
 mlir::OwningOpRef<mlir::ModuleOp> translateToGpm(mlir::MLIRContext& context, const ast::BoundQuery& query);
