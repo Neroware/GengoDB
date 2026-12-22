@@ -80,7 +80,9 @@ std::optional<int32_t> settingsDirectiveInt(const std::string& stmt, const std::
    return std::stoi(m[1].matched ? m[1].str() : m[2].str());
 }
 
-gengodb::sparql::DatasetEnvironment activeDataset(Catalog& catalog, const std::string& defaultGraph = gengodb::sparql::kDefaultRdfGraph) {
+} // namespace
+
+gengodb::sparql::DatasetEnvironment activeDataset(Catalog& catalog, const std::string& defaultGraph) {
    gengodb::sparql::DatasetEnvironment environment;
    environment.defaultGraph = defaultGraph;
    environment.loadedGraphs.emplace();
@@ -100,6 +102,7 @@ gengodb::sparql::DatasetEnvironment activeDataset(Catalog& catalog, const std::s
    return environment;
 }
 
+namespace {
 void applyDatasets(Catalog& catalog, const std::string& stmt) {
    namespace ast = gengodb::sparql::ast;
    gengodb::sparql::SparqlDriver driver;

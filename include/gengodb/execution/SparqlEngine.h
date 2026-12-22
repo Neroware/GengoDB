@@ -74,6 +74,8 @@ enum class StatementKind { Load,
                             Query };
 StatementKind classifyStatement(const std::string& stmt);
 
+gengodb::sparql::DatasetEnvironment activeDataset(lingodb::catalog::Catalog& catalog, const std::string& defaultGraph = gengodb::sparql::kDefaultRdfGraph);
+
 std::shared_ptr<lingodb::execution::Error> handleQuery(
    EngineState& state,
    const std::string& stmt,

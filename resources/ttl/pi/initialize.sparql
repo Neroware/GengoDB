@@ -4,6 +4,8 @@ LOAD <file://resources/ttl/pi/pi.ttl> INTO GRAPH <gengodb://sparql/settings/defa
 
 PREFIX db: <gengodb://sparql/settings/>
 DESCRIBE ?entity WHERE {
+    ?entity db:dataset <file://resources/ttl/pi#dataset> .
+    ?entity db:activeDataset <file://resources/ttl/pi#dataset> .
     ?entity db:persists true .
     ?entity db:initialize true . 
 };

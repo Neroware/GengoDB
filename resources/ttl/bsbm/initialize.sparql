@@ -4,6 +4,8 @@ LOAD <file://resources/ttl/bsbm/product.ttl> INTO GRAPH <gengodb://sparql/settin
 
 PREFIX db: <gengodb://sparql/settings/>
 DESCRIBE ?entity WHERE {
+    ?entity db:dataset <file://resources/ttl/bsbm#dataset> .
+    ?entity db:activeDataset <file://resources/ttl/bsbm#dataset> .
     ?entity db:persists true .
     ?entity db:initialize true . 
 };

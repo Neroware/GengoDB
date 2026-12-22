@@ -6,6 +6,7 @@
 #include "lingodb/utility/Setting.h"
 
 #include "gengodb/compiler/frontend/sparql/sparql_mlir_translator.h"
+#include "gengodb/execution/SparqlEngine.h"
 
 #include <fstream>
 #include <iostream>
@@ -40,16 +41,16 @@ int main(int argc, char** argv) {
    std::stringstream buf;
    buf << istream.rdbuf();
 
+   std::cout << "Loading Database from: " << directory << '\n';
+   auto session = runtime::Session::createSession(directory, eagerLoading.getValue());
+
    std::string mlirText;
    try {
-      mlirText = gengodb::sparql::translateSparqlToGpmString(buf.str());
+      mlirText = gengodb::sparql::translateSparqlToGpmString(buf.str(), gengodb::execution::activeDataset(*session->getCatalog()));
    } catch (const std::exception& e) {
       std::cerr << "Error translating SPARQL: " << e.what() << std::endl;
       return 1;
    }
-
-   std::cout << "Loading Database from: " << directory << '\n';
-   auto session = runtime::Session::createSession(directory, eagerLoading.getValue());
 
    lingodb::compiler::support::eval::init();
    execution::ExecutionMode runMode = execution::getExecutionMode();

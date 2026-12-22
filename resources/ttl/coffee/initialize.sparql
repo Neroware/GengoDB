@@ -3,6 +3,9 @@ LOAD <file://resources/ttl/coffee/coffee.ttl> INTO GRAPH <gengodb://sparql/setti
 
 PREFIX db: <gengodb://sparql/settings/>
 DESCRIBE ?entity WHERE {
+    ?entity db:dataset <file://resources/ttl/coffee#dataset> .
+    <file://resources/ttl/coffee#dataset> db:namedGraph <file://resources/ttl/coffee/coffee.ttl#rdf> .
+    ?entity db:activeDataset <file://resources/ttl/coffee#dataset> .
     ?entity db:persists true .
     ?entity db:defaultGraph <file://resources/ttl/coffee/coffee.ttl#rdf> .
     ?entity db:initialize true . 
