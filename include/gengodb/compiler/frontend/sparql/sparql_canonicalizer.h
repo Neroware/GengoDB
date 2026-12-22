@@ -2,6 +2,7 @@
 #define GENGODB_COMPILER_FRONTEND_SPARQL_SPARQL_CANONICALIZER_H
 
 #include "gengodb/compiler/frontend/sparql/ast/query_node.h"
+#include "gengodb/compiler/frontend/sparql/dataset.h"
 #include "gengodb/compiler/frontend/sparql/term_resolver.h"
 
 #include <memory>
@@ -30,6 +31,8 @@ namespace gengodb::sparql {
  *   pattern is not moved in front of a sub-pattern that BINDs one of its variables either (the BIND has to
  *   define the variable): it starts a new segment instead.
  * - GRAPH <iri> { P } is removed: the triples of P carry their graph (TriplePattern::graph).
+ *   If <iri> is not a named graph of the dataset, P is evaluated on the empty graph and joined with a triple
+ *   that never matches, since GRAPH then has no solutions (SPARQL 1.1 §18.6), even for OPTIONAL, BIND or p*.
  * - A nested group without FILTER, OPTIONAL, BIND and TRUTH OF is inlined into its parent's segment.
  * - A group whose only element is a group is replaced by that group: { { P } } is { P } (except for the
  *   group of an OPTIONAL, whose FILTERs could otherwise see the variables of the enclosing group).
@@ -46,10 +49,11 @@ namespace gengodb::sparql {
  */
 class SparqlCanonicalizer {
    public:
-   void canonicalize(ast::QueryNode& query);
+   void canonicalize(ast::QueryNode& query, const DatasetEnvironment& environment = {});
 
    private:
    std::shared_ptr<ast::GroupGraphPattern> canonicalizeGroup(const ast::GroupGraphPattern& group, const std::shared_ptr<ast::Term>& graph, bool flatten = true);
+   std::shared_ptr<ast::GroupGraphPattern> canonicalizeMissingGraph(const ast::GroupGraphPattern& pattern);
    std::shared_ptr<ast::TriplePattern> canonicalizeTriple(const ast::TriplePattern& triple, const std::shared_ptr<ast::Term>& graph);
    std::shared_ptr<ast::Term> canonicalizeTerm(const std::shared_ptr<ast::Term>& term);
    void canonicalizeExpression(ast::Expression& expression);
@@ -60,6 +64,7 @@ class SparqlCanonicalizer {
 
    std::unique_ptr<TermResolver> terms;
    std::unordered_map<const ast::Term*, std::shared_ptr<ast::Term>> anonymousBlankNodes;
+   std::optional<std::set<std::string>> namedGraphs;
    size_t truthDepth = 0;
 };
 

@@ -1,6 +1,7 @@
 #include "gengodb/compiler/frontend/sparql/sparql_analyzer.h"
 
 #include "gengodb/compiler/frontend/sparql/frontend_error.h"
+#include "gengodb/runtime/GraphData.h"
 
 #include <algorithm>
 #include <cassert>
@@ -215,7 +216,7 @@ std::shared_ptr<ast::Expression> variableExpression(const std::string& name, con
 
 } // namespace
 
-SparqlAnalyzer::SparqlAnalyzer(std::string defaultGraph) : defaultGraph(std::move(defaultGraph)) {}
+SparqlAnalyzer::SparqlAnalyzer(DatasetEnvironment environment) : environment(std::move(environment)) {}
 
 //===----------------------------------------------------------------------===//
 // Query
@@ -224,12 +225,20 @@ SparqlAnalyzer::SparqlAnalyzer(std::string defaultGraph) : defaultGraph(std::mov
 std::shared_ptr<ast::BoundQuery> SparqlAnalyzer::analyze(const ast::QueryNode& query) {
     assert(query.queryType == ast::QueryType::SELECT && query.where && "analyze expects a canonical SELECT query");
     const auto& select = static_cast<const ast::SelectQuery&>(query);
+    const auto& loaded = environment.loadedGraphs;
+    defaultGraph = lingodb::runtime::kEmptyRdfGraph;
+    if (query.datasetClauses.empty() && (!loaded || loaded->contains(environment.defaultGraph))) defaultGraph = environment.defaultGraph;
     bool hasFrom = false;
     for (const auto& clause : query.datasetClauses) {
-        if (clause->named) continue;
+        const auto& iri = static_cast<const ast::Iri&>(*clause->iri).iri;
+        if (loaded && !loaded->contains(iri)) throw SparqlSemanticError("graph <" + iri + "> is not loaded", clause->loc);
+        if (clause->named) {
+            if (loaded && !environment.visibleGraphs.contains(iri)) throw SparqlSemanticError("graph <" + iri + "> is not part of any dataset", clause->loc);
+            continue;
+        }
         if (hasFrom) throw SparqlUnsupportedError("merging several default graphs is not supported", clause->loc);
         hasFrom = true;
-        defaultGraph = static_cast<const ast::Iri&>(*clause->iri).iri;
+        defaultGraph = iri;
     }
 
     auto result = std::make_shared<ast::BoundQuery>();
@@ -420,7 +429,8 @@ ast::BoundExpression SparqlAnalyzer::bindExpression(const std::shared_ptr<ast::E
 std::shared_ptr<ast::GraphReference> SparqlAnalyzer::registerGraph(const std::string& iri) {
     if (auto it = graphsByIri.find(iri); it != graphsByIri.end()) 
         return it->second;
-    std::string alias = uriAlias(iri);
+    bool isLoaded = environment.loadedGraphs && environment.loadedGraphs->contains(iri);
+    std::string alias = isLoaded ? environment.loadedGraphs->at(iri) : uriAlias(iri);
     for (const auto& graph : graphs) {
         if (graph->alias == alias) {
             alias += "_" + std::to_string(graphs.size());

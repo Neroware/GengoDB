@@ -1,6 +1,7 @@
 #include "gengodb/compiler/frontend/sparql/sparql_canonicalizer.h"
 
 #include "gengodb/compiler/frontend/sparql/frontend_error.h"
+#include "gengodb/runtime/GraphData.h"
 
 #include <algorithm>
 #include <cassert>
@@ -90,14 +91,19 @@ bool usesAny(const ast::TriplePattern& triple, const std::set<std::string>& vari
 // Query
 //===----------------------------------------------------------------------===//
 
-void SparqlCanonicalizer::canonicalize(ast::QueryNode& query) {
+void SparqlCanonicalizer::canonicalize(ast::QueryNode& query, const DatasetEnvironment& environment) {
     checkSupported(query);
     terms = std::make_unique<TermResolver>(query.prologue.get());
     anonymousBlankNodes.clear();
     truthDepth = 0;
 
-    for (auto& clause : query.datasetClauses)
-        clause->iri = resolve(*clause->iri);
+    if (query.datasetClauses.empty()) namedGraphs = environment.namedGraphs;
+    else namedGraphs.emplace();
+    for (auto& clause : query.datasetClauses) {
+        auto iri = resolve(*clause->iri);
+        if (clause->named) namedGraphs->insert(iri->iri);
+        clause->iri = std::move(iri);
+    }
     if (query.queryType == ast::QueryType::SELECT) {
         for (auto& item : static_cast<ast::SelectQuery&>(query).projection) {
             if (item->expression) canonicalizeExpression(*item->expression);
@@ -180,7 +186,9 @@ std::shared_ptr<ast::GroupGraphPattern> SparqlCanonicalizer::canonicalizeGroup(c
             case ast::GraphPatternType::GRAPH: {
                 const auto& graphPattern = as<ast::GraphGraphPattern>(*element);
                 if (!TermResolver::isIri(*graphPattern.graph)) throw SparqlUnsupportedError("GRAPH with a variable is not supported", graphPattern.graph->loc);
-                addSubGroup(canonicalizeGroup(*graphPattern.pattern, resolve(*graphPattern.graph), true));
+                auto iri = resolve(*graphPattern.graph);
+                bool available = !namedGraphs || namedGraphs->contains(iri->iri);
+                addSubGroup(available ? canonicalizeGroup(*graphPattern.pattern, iri, true) : canonicalizeMissingGraph(*graphPattern.pattern));
                 break;
             }
             case ast::GraphPatternType::UNION: {
@@ -238,6 +246,16 @@ std::shared_ptr<ast::GroupGraphPattern> SparqlCanonicalizer::canonicalizeGroup(c
         return std::static_pointer_cast<ast::GroupGraphPattern>(result->elements.front());
     }
     return result;
+}
+
+std::shared_ptr<ast::GroupGraphPattern> SparqlCanonicalizer::canonicalizeMissingGraph(const ast::GroupGraphPattern& pattern) {
+    auto emptyGraph = node<ast::Iri>(pattern.loc, lingodb::runtime::kEmptyRdfGraph);
+    auto noMatch = node<ast::TriplesBlock>(pattern.loc);
+    noMatch->triples.push_back(node<ast::TriplePattern>(pattern.loc, emptyGraph, emptyGraph, nullptr, emptyGraph));
+    auto group = node<ast::GroupGraphPattern>(pattern.loc);
+    group->elements.push_back(std::move(noMatch));
+    group->elements.insert(group->elements.end(), pattern.elements.begin(), pattern.elements.end());
+    return canonicalizeGroup(*group, emptyGraph, true);
 }
 
 void SparqlCanonicalizer::splitConjunction(const std::shared_ptr<ast::Expression>& expression, const location& loc, std::vector<std::shared_ptr<ast::GraphPattern>>& filters) {

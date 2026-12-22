@@ -3,13 +3,17 @@
 #include "lingodb/execution/Execution.h"
 #include "lingodb/scheduler/Scheduler.h"
 
+#include "gengodb/compiler/frontend/sparql/driver.h"
 #include "gengodb/compiler/frontend/sparql/frontend_error.h"
 #include "gengodb/compiler/frontend/sparql/sparql_analyzer.h"
 #include "gengodb/compiler/frontend/sparql/sparql_mlir_translator.h"
+#include "gengodb/compiler/frontend/sparql/term_resolver.h"
 
 #include "gengodb/catalog/CreateRdfGraphDef.h"
+#include "gengodb/catalog/DatasetCatalogEntry.h"
 #include "gengodb/catalog/GraphCatalogEntry.h"
 #include "gengodb/catalog/GraphNodeIndexCatalogEntry.h"
+#include "gengodb/runtime/GraphData.h"
 #include "gengodb/semantics/RdfFileFormat.h"
 
 #include <filesystem>
@@ -51,6 +55,13 @@ bool hasSettingsDirective(const std::string& stmt, const std::string& localName,
    return std::regex_search(stmt, re);
 }
 
+bool hasDatasetSettingsDirective(const std::string& stmt, const std::optional<std::string>& label) {
+   const std::string names = "(dataset|namedGraph|activeDataset)";
+   std::string pattern = "<" + settingsNamespace() + names + ">";
+   if (label) pattern += "|\\b" + *label + ":" + names + "\\b";
+   return std::regex_search(stmt, std::regex(pattern));
+}
+
 std::optional<std::string> settingsDirectiveIri(const std::string& stmt, const std::string& localName, const std::optional<std::string>& label) {
    std::string pattern = "<" + settingsNamespace() + localName + ">\\s*<([^>]+)>";
    if (label) pattern += "|\\b" + *label + ":" + localName + "\\s*<([^>]+)>";
@@ -67,6 +78,66 @@ std::optional<int32_t> settingsDirectiveInt(const std::string& stmt, const std::
    std::smatch m;
    if (!std::regex_search(stmt, m, re)) return std::nullopt;
    return std::stoi(m[1].matched ? m[1].str() : m[2].str());
+}
+
+gengodb::sparql::DatasetEnvironment activeDataset(Catalog& catalog, const std::string& defaultGraph = gengodb::sparql::kDefaultRdfGraph) {
+   gengodb::sparql::DatasetEnvironment environment;
+   environment.defaultGraph = defaultGraph;
+   environment.loadedGraphs.emplace();
+   for (const auto& graph : catalog.getAllTypedEntries<RDFGraphCatalogEntry>()) {
+      std::string iri(graph->getIri().identifier());
+      environment.loadedGraphs->emplace(iri, graph->getName());
+      environment.visibleGraphs.insert(iri);
+   }
+   environment.namedGraphs = environment.visibleGraphs;
+   auto entry = catalog.getTypedEntry<DatasetCatalogEntry>(DatasetCatalogEntry::ENTRY_NAME);
+   if (entry && (*entry)->activeDataset) {
+      const auto& named = (*entry)->datasets.at(*(*entry)->activeDataset);
+      environment.namedGraphs = std::set<std::string>(named.begin(), named.end());
+      environment.visibleGraphs.clear();
+      for (const auto& [dataset, graphs] : (*entry)->datasets) environment.visibleGraphs.insert(graphs.begin(), graphs.end());
+   }
+   return environment;
+}
+
+void applyDatasets(Catalog& catalog, const std::string& stmt) {
+   namespace ast = gengodb::sparql::ast;
+   gengodb::sparql::SparqlDriver driver;
+   driver.parse(stmt, false);
+   gengodb::sparql::TermResolver terms(driver.result->prologue.get());
+   std::set<std::string> declared, defaults;
+   std::vector<std::pair<std::string, std::string>> namedGraphs;
+   if (driver.result->where) {
+      for (const auto& element : driver.result->where->elements) {
+         if (element->patternType != ast::GraphPatternType::TRIPLES_BLOCK) throw std::runtime_error("dataset settings must be plain triples");
+         for (const auto& triple : static_cast<const ast::TriplesBlock&>(*element).triples) {
+            if (!triple->predicate || !terms.isIri(*triple->predicate)) continue;
+            const std::string predicate = terms.resolveIri(*triple->predicate);
+            if (predicate == settingsNamespace() + "dataset") declared.insert(terms.resolveIri(*triple->object));
+            if (predicate == settingsNamespace() + "activeDataset") defaults.insert(terms.resolveIri(*triple->object));
+            if (predicate == settingsNamespace() + "namedGraph") namedGraphs.emplace_back(terms.resolveIri(*triple->subject), terms.resolveIri(*triple->object));
+         }
+      }
+   }
+   auto entry = std::make_shared<DatasetCatalogEntry>();
+   if (auto existing = catalog.getTypedEntry<DatasetCatalogEntry>(DatasetCatalogEntry::ENTRY_NAME)) {
+      entry->datasets = (*existing)->datasets;
+      entry->activeDataset = (*existing)->activeDataset;
+   }
+   const auto loadedGraphs = *activeDataset(catalog).loadedGraphs;
+   for (const auto& dataset : declared) entry->datasets[dataset].clear();
+   for (const auto& [dataset, graph] : namedGraphs) {
+      if (!declared.contains(dataset)) throw std::runtime_error("db:namedGraph: dataset <" + dataset + "> is not declared with db:dataset");
+      if (!loadedGraphs.contains(graph)) throw std::runtime_error("db:namedGraph: graph <" + graph + "> is not loaded");
+      entry->datasets[dataset].push_back(graph);
+   }
+   if (defaults.size() > 1) throw std::runtime_error("db:activeDataset: only one default dataset is allowed");
+   if (!defaults.empty()) {
+      entry->activeDataset = *defaults.begin();
+      if (!entry->datasets.contains(*entry->activeDataset)) throw std::runtime_error("db:activeDataset: unknown dataset <" + *entry->activeDataset + ">");
+   }
+   catalog.insertEntry(entry, true);
+   std::cout << "Registered " << declared.size() << " dataset(s), active dataset: " << (entry->activeDataset ? "<" + *entry->activeDataset + ">" : "none") << "." << std::endl;
 }
 } // namespace
 
@@ -129,6 +200,8 @@ void handleLoad(EngineState& state, const std::string& sourceIri, const std::str
 
    std::string name = gengodb::sparql::uriAlias(graphIri);
    std::string filename = gengodb::sparql::uriAlias(sourceIri);
+   if (name == gengodb::sparql::uriAlias(runtime::kEmptyRdfGraph))
+      throw std::runtime_error("LOAD: the graph name '" + name + "' is reserved for the empty graph");
 
    std::string expectedPath = state.dbDir + filename + ttlExt;
    if (!fs::exists(expectedPath))
@@ -164,13 +237,15 @@ std::optional<SettingsDirectives> detectSettingsDirectives(const std::string& st
       settingsDirectiveInt(stmt, "capacity", label),
       settingsDirectiveInt(stmt, "nodeCapacity", label),
       settingsDirectiveInt(stmt, "edgeCapacity", label),
-      settingsDirectiveInt(stmt, "propCapacity", label)};
+      settingsDirectiveInt(stmt, "propCapacity", label),
+      hasDatasetSettingsDirective(stmt, label) ? std::optional(stmt) : std::nullopt};
    if (!directives.persists && !directives.initialize && !directives.defaultGraph && !directives.capacity &&
-      !directives.nodeCapacity && !directives.relCapacity && !directives.propCapacity) return std::nullopt;
+      !directives.nodeCapacity && !directives.relCapacity && !directives.propCapacity && !directives.datasets) return std::nullopt;
    return directives;
 }
 
 void handleSettings(EngineState& state, const SettingsDirectives& directives) {
+   if (directives.datasets) applyDatasets(*state.session->getCatalog(), *directives.datasets);
    if (directives.capacity) {
       if (*directives.capacity <= 0) throw std::runtime_error("capacity must be a positive integer");
       state.nodeCapacity = state.relCapacity = state.propCapacity = *directives.capacity;
@@ -226,13 +301,15 @@ StatementKind classifyStatement(const std::string& rawStmt) {
 std::shared_ptr<lingodb::execution::Error> handleQuery(
    EngineState& state,
    const std::string& stmt,
-   std::optional<std::string> defaultGraphOverride,
+   const gengodb::sparql::DatasetRequest& datasetRequest,
    std::unique_ptr<lingodb::execution::ResultProcessor> resultProcessor,
    bool exitOnError,
    bool throwOnError) {
    std::string mlirText;
    try {
-      mlirText = gengodb::sparql::translateSparqlToGpmString(stmt, defaultGraphOverride.value_or(state.defaultGraph));
+      auto environment = activeDataset(*state.session->getCatalog(), state.defaultGraph);
+      environment.request = datasetRequest;
+      mlirText = gengodb::sparql::translateSparqlToGpmString(stmt, environment);
    } catch (const gengodb::sparql::SparqlUnsupportedError& e) {
       if (throwOnError) throw;
       std::cerr << "Error translating SPARQL: " << e.what() << std::endl;
@@ -258,7 +335,7 @@ std::shared_ptr<lingodb::execution::Error> handleQuery(
 std::shared_ptr<lingodb::execution::Error> handleStatement(
    EngineState& state,
    const std::string& rawStmt,
-   std::optional<std::string> defaultGraphOverride,
+   const gengodb::sparql::DatasetRequest& datasetRequest,
    std::unique_ptr<lingodb::execution::ResultProcessor> resultProcessor,
    bool exitOnError,
    bool throwOnError) {
@@ -286,7 +363,7 @@ std::shared_ptr<lingodb::execution::Error> handleStatement(
       return nullptr;
    }
 
-   return handleQuery(state, stmt, defaultGraphOverride, std::move(resultProcessor), exitOnError, throwOnError);
+   return handleQuery(state, stmt, datasetRequest, std::move(resultProcessor), exitOnError, throwOnError);
 }
 
 } // namespace gengodb::execution

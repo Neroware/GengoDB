@@ -20,9 +20,9 @@ namespace gengodb::sparql {
 
 void registerSparqlToGpmDialects(mlir::MLIRContext& context);
 mlir::OwningOpRef<mlir::ModuleOp> translateToGpm(mlir::MLIRContext& context, const ast::BoundQuery& query);
-mlir::OwningOpRef<mlir::ModuleOp> translateToGpm(mlir::MLIRContext& context, ast::QueryNode& query, const std::string& defaultGraph = kDefaultRdfGraph);
-void translateSparqlToGpm(const std::string& query, llvm::raw_ostream& out, const std::string& defaultGraph = kDefaultRdfGraph);
-std::string translateSparqlToGpmString(const std::string& query, const std::string& defaultGraph = kDefaultRdfGraph);
+mlir::OwningOpRef<mlir::ModuleOp> translateToGpm(mlir::MLIRContext& context, ast::QueryNode& query, const DatasetEnvironment& environment = {});
+void translateSparqlToGpm(const std::string& query, llvm::raw_ostream& out, const DatasetEnvironment& environment = {});
+std::string translateSparqlToGpmString(const std::string& query, const DatasetEnvironment& environment = {});
 
 } // namespace gengodb::sparql
 

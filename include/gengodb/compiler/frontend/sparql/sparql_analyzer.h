@@ -3,6 +3,7 @@
 
 #include "gengodb/compiler/frontend/sparql/ast/bound/bound_pattern.h"
 #include "gengodb/compiler/frontend/sparql/ast/query_node.h"
+#include "gengodb/compiler/frontend/sparql/dataset.h"
 #include "gengodb/compiler/frontend/sparql/sparql_context.h"
 
 #include <map>
@@ -44,7 +45,7 @@ std::string uriAlias(const std::string& uri);
  */
 class SparqlAnalyzer {
    public:
-   explicit SparqlAnalyzer(std::string defaultGraph);
+   explicit SparqlAnalyzer(DatasetEnvironment environment);
 
    std::shared_ptr<ast::BoundQuery> analyze(const ast::QueryNode& query);
 
@@ -75,6 +76,7 @@ class SparqlAnalyzer {
    ast::BoundExpression bindExpression(const std::shared_ptr<ast::Expression>& expression, const VariableMapping& visible, ast::BoundAggregation* aggregation);
 
    SparqlContext context;
+   DatasetEnvironment environment;
    std::string defaultGraph;
    std::string variableScope;
    std::string aggregationScope;

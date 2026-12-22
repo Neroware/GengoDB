@@ -71,8 +71,8 @@ std::string urlDecode(std::string_view in) {
    return out;
 }
 
-std::map<std::string, std::string> parseFormEncoded(const std::string& body) {
-   std::map<std::string, std::string> result;
+std::multimap<std::string, std::string> parseFormEncoded(const std::string& body) {
+   std::multimap<std::string, std::string> result;
    size_t pos = 0;
    while (pos <= body.size()) {
       size_t amp = body.find('&', pos);
@@ -81,7 +81,7 @@ std::map<std::string, std::string> parseFormEncoded(const std::string& body) {
          auto eq = pair.find('=');
          std::string key = urlDecode(eq == std::string::npos ? pair : pair.substr(0, eq));
          std::string value = eq == std::string::npos ? "" : urlDecode(pair.substr(eq + 1));
-         if (!key.empty()) result[key] = value;
+         if (!key.empty()) result.emplace(key, value);
       }
       if (amp == std::string::npos) break;
       pos = amp + 1;
@@ -398,7 +398,7 @@ http::response<http::string_body> handleUpdate(EngineFacade& engine, const http:
          if (classifyStatement(stmt) == StatementKind::Query)
             throw std::runtime_error("statement is not a LOAD or settings directive; SELECT queries must go to /sparql");
          engine.withLock([&](EngineState& state) {
-            handleStatement(state, stmt, std::nullopt, nullptr, /*exitOnError=*/false, /*throwOnError=*/true);
+            handleStatement(state, stmt, {}, nullptr, /*exitOnError=*/false, /*throwOnError=*/true);
          });
          executed++;
          log << "OK\n";
@@ -427,27 +427,30 @@ http::response<http::string_body> handleQueryRoute(EngineFacade& engine, const h
       auto form = parseFormEncoded(req.body());
       auto it = form.find("query");
       if (it != form.end()) queryText = it->second;
+      urlParams.merge(form);
    }
 
    if (!queryText || trim(*queryText).empty())
       return makeResponse(http::status::bad_request, "text/plain", "Missing required 'query' parameter\n");
 
-   std::optional<std::string> defaultGraphOverride;
-   auto dgIt = urlParams.find("default-graph-uri");
-   if (dgIt != urlParams.end() && !dgIt->second.empty()) defaultGraphOverride = dgIt->second;
+   gengodb::sparql::DatasetRequest datasetRequest;
+   for (const auto& [key, value] : urlParams) {
+      if (key == "default-graph-uri" && !value.empty()) datasetRequest.defaultGraphs.push_back(value);
+      if (key == "named-graph-uri" && !value.empty()) datasetRequest.namedGraphs.push_back(value);
+   }
 
    std::string stmt = trim(*queryText);
    try {
       if (classifyStatement(stmt) != StatementKind::Query) {
          engine.withLock([&](EngineState& state) {
-            handleStatement(state, stmt, defaultGraphOverride, nullptr, /*exitOnError=*/false, /*throwOnError=*/true);
+            handleStatement(state, stmt, datasetRequest, nullptr, /*exitOnError=*/false, /*throwOnError=*/true);
          });
          return makeResponse(http::status::ok, "text/plain", "OK\n");
       }
 
       std::shared_ptr<arrow::Table> result;
       engine.withLock([&](EngineState& state) {
-         handleStatement(state, stmt, defaultGraphOverride, execution::createTableRetriever(result), /*exitOnError=*/false, /*throwOnError=*/true);
+         handleStatement(state, stmt, datasetRequest, execution::createTableRetriever(result), /*exitOnError=*/false, /*throwOnError=*/true);
       });
       ResultFormat fmt = negotiateFormat(std::string(req[http::field::accept]));
       return makeResponse(http::status::ok, contentTypeFor(fmt), serialize(fmt, result));

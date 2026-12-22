@@ -525,27 +525,33 @@ mlir::OwningOpRef<mlir::ModuleOp> translateToGpm(mlir::MLIRContext& context, con
     return module;
 }
 
-mlir::OwningOpRef<mlir::ModuleOp> translateToGpm(mlir::MLIRContext& context, ast::QueryNode& query, const std::string& defaultGraph) {
-    SparqlCanonicalizer().canonicalize(query);
-    auto bound = SparqlAnalyzer(defaultGraph).analyze(query);
+mlir::OwningOpRef<mlir::ModuleOp> translateToGpm(mlir::MLIRContext& context, ast::QueryNode& query, const DatasetEnvironment& environment) {
+    const auto& [defaultGraphs, namedGraphs] = environment.request;
+    if (!defaultGraphs.empty() || !namedGraphs.empty()) {
+        query.datasetClauses.clear();
+        for (const auto& iri : defaultGraphs) query.datasetClauses.push_back(std::make_shared<ast::DatasetClause>(false, std::make_shared<ast::Iri>(iri)));
+        for (const auto& iri : namedGraphs) query.datasetClauses.push_back(std::make_shared<ast::DatasetClause>(true, std::make_shared<ast::Iri>(iri)));
+    }
+    SparqlCanonicalizer().canonicalize(query, environment);
+    auto bound = SparqlAnalyzer(environment).analyze(query);
     return translateToGpm(context, *bound);
 }
 
-void translateSparqlToGpm(const std::string& query, llvm::raw_ostream& out, const std::string& defaultGraph) {
+void translateSparqlToGpm(const std::string& query, llvm::raw_ostream& out, const DatasetEnvironment& environment) {
     SparqlDriver driver;
     driver.parse(query, false);
     mlir::MLIRContext context;
     registerSparqlToGpmDialects(context);
-    auto module = translateToGpm(context, *driver.result, defaultGraph);
+    auto module = translateToGpm(context, *driver.result, environment);
     mlir::OpPrintingFlags flags;
     flags.assumeVerified();
     module->print(out, flags);
 }
 
-std::string translateSparqlToGpmString(const std::string& query, const std::string& defaultGraph) {
+std::string translateSparqlToGpmString(const std::string& query, const DatasetEnvironment& environment) {
     std::string result;
     llvm::raw_string_ostream out(result);
-    translateSparqlToGpm(query, out, defaultGraph);
+    translateSparqlToGpm(query, out, environment);
     return result;
 }
 

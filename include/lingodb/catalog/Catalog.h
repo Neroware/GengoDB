@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 namespace lingodb::utility {
 class Serializer;
 class Deserializer;
@@ -73,6 +74,14 @@ class Catalog {
       } else {
          return std::nullopt;
       }
+   }
+   template <class T>
+   std::vector<std::shared_ptr<T>> getAllTypedEntries() {
+      std::vector<std::shared_ptr<T>> result;
+      for (const auto& [name, entry] : entries) {
+         if (auto typed = getTypedEntry<T>(name)) result.push_back(*typed);
+      }
+      return result;
    }
    void persist();
    void setShouldPersist(bool shouldPersist) {

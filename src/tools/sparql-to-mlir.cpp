@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
    std::stringstream buf;
    buf << istream.rdbuf();
    try {
-      gengodb::sparql::translateSparqlToGpm(buf.str(), llvm::outs(), gengodb::sparql::kDefaultRdfGraph);
+      gengodb::sparql::translateSparqlToGpm(buf.str(), llvm::outs());
    } catch (const gengodb::sparql::SparqlFrontendError& e) {
       std::cerr << argv[1] << ":" << e.what() << std::endl;
       return 1;

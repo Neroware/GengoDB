@@ -5,6 +5,7 @@
 #include "lingodb/execution/ResultProcessing.h"
 #include "lingodb/runtime/Session.h"
 
+#include "gengodb/compiler/frontend/sparql/dataset.h"
 #include "gengodb/runtime/GengoDBGraph.h"
 #include "gengodb/semantics/RdfGraph.h"
 
@@ -23,7 +24,7 @@ struct EngineState {
    std::shared_ptr<lingodb::runtime::Session> session;
    std::string dbDir;
    LoadedGraphs loadedGraphs;
-   std::string defaultGraph = "gengodb://sparql/settings/defaultGraph#rdf";
+   std::string defaultGraph = gengodb::sparql::kDefaultRdfGraph;
    int32_t nodeCapacity = DEFAULT_NODE_CAPACITY;
    int32_t relCapacity = DEFAULT_REL_CAPACITY;
    int32_t propCapacity = DEFAULT_PROP_CAPACITY;
@@ -60,6 +61,8 @@ struct SettingsDirectives {
    std::optional<int32_t> nodeCapacity;
    std::optional<int32_t> relCapacity;
    std::optional<int32_t> propCapacity;
+   // The whole statement if it contains `db:dataset`, `db:namedGraph` or `db:activeDataset`
+   std::optional<std::string> datasets;
 };
 
 std::optional<SettingsDirectives> detectSettingsDirectives(const std::string& stmt);
@@ -74,7 +77,7 @@ StatementKind classifyStatement(const std::string& stmt);
 std::shared_ptr<lingodb::execution::Error> handleQuery(
    EngineState& state,
    const std::string& stmt,
-   std::optional<std::string> defaultGraphOverride = std::nullopt,
+   const gengodb::sparql::DatasetRequest& datasetRequest = {},
    std::unique_ptr<lingodb::execution::ResultProcessor> resultProcessor = nullptr,
    bool exitOnError = true,
    bool throwOnError = false);
@@ -82,7 +85,7 @@ std::shared_ptr<lingodb::execution::Error> handleQuery(
 std::shared_ptr<lingodb::execution::Error> handleStatement(
    EngineState& state,
    const std::string& rawStmt,
-   std::optional<std::string> defaultGraphOverride = std::nullopt,
+   const gengodb::sparql::DatasetRequest& datasetRequest = {},
    std::unique_ptr<lingodb::execution::ResultProcessor> resultProcessor = nullptr,
    bool exitOnError = true,
    bool throwOnError = false);
