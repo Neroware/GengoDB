@@ -566,7 +566,9 @@ int32_t VariantRuntime::resolveNode(uint8_t* graph, int32_t tag, int64_t payload
         PropertyGraph* other = propertyGraphOf(ref);
         const int32_t localId = GraphStorage::nodeId(reinterpret_cast<uint8_t*>(ref));
         if (other == pgraph) return localId;
-        throw std::runtime_error("unsupported: cross graph node resolving from variant");
+        if (pgraph->nodeHighWater() == 0) 
+            return -1;
+        return pgraph->getMetadata().local_id(other->getMetadata().uid(localId));
     };
     // literal tags whose variant payload is still the graph node
     auto hasNodePayload = [](xsd::Type t) -> bool {
