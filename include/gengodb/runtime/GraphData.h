@@ -6,6 +6,7 @@
 namespace lingodb::runtime {
 using VarLen32 = lingodb::runtime::VarLen32;
 struct Neo4JGraph;
+inline constexpr const char* kEmptyRdfGraph = "gengodb://sparql/settings/emptyGraph#rdf";
 struct GraphData {
     static uint8_t* allocAndPopulateBuiltinGraph(int32_t builtin);
     static SimpleGraph* allocSimpleGraphState(size_t nodeBufLen, size_t relBufLen);

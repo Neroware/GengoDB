@@ -176,6 +176,13 @@ void GraphData::createGraph(lingodb::runtime::VarLen32 meta) {
     // TODO implement
     assert(false && "not implemented");
 }
+static PropertyGraph* const emptyGraph = [] {
+    auto* g = PropertyGraph::create(1, 1, 1);
+    g->getMetadata().set_name(kEmptyRdfGraph);
+    g->setPersists(true);
+    g->registerGraph();
+    return g;
+}();
 PropertyGraph* GraphData::getGraph(lingodb::runtime::VarLen32 name, lingodb::runtime::VarLen32 iri) {
     lingodb::runtime::ExecutionContext* executionContext = lingodb::runtime::getCurrentExecutionContext();
     auto& session = executionContext->getSession();
@@ -190,8 +197,8 @@ PropertyGraph* GraphData::getGraph(lingodb::runtime::VarLen32 name, lingodb::run
         pgraph.registerGraph();
         return &pgraph;
     } else {
-        // TODO Load local file (file://) or download graph from the semantic web (http://)
-        throw std::runtime_error("could not find graph");
+        // unknown graphs are empty
+        return emptyGraph;
     }
 }
 

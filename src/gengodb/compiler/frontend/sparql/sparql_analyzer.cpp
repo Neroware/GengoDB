@@ -224,8 +224,12 @@ SparqlAnalyzer::SparqlAnalyzer(std::string defaultGraph) : defaultGraph(std::mov
 std::shared_ptr<ast::BoundQuery> SparqlAnalyzer::analyze(const ast::QueryNode& query) {
     assert(query.queryType == ast::QueryType::SELECT && query.where && "analyze expects a canonical SELECT query");
     const auto& select = static_cast<const ast::SelectQuery&>(query);
+    bool hasFrom = false;
     for (const auto& clause : query.datasetClauses) {
-        if (!clause->named) defaultGraph = static_cast<const ast::Iri&>(*clause->iri).iri;
+        if (clause->named) continue;
+        if (hasFrom) throw SparqlUnsupportedError("merging several default graphs is not supported", clause->loc);
+        hasFrom = true;
+        defaultGraph = static_cast<const ast::Iri&>(*clause->iri).iri;
     }
 
     auto result = std::make_shared<ast::BoundQuery>();

@@ -9,7 +9,7 @@ int32_t NamedGraphManager::resolve(std::string name, std::string identifier) con
     if (namedGraphs_.find(name) != namedGraphs_.end()) {
         return namedGraphs_.at(name).second->getNodes().get_safe(IRI{identifier});
     }
-    return 0;
+    return -1;
 }
 std::string NamedGraphManager::getUniqueId(std::string name) const {
     if (namedGraphs_.find(name) != namedGraphs_.end()) {
