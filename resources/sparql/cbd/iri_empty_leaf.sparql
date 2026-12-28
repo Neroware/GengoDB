@@ -1,0 +1,4 @@
+# blank node without triples
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:frank

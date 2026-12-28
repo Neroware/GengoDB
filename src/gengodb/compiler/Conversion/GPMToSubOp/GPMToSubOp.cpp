@@ -69,10 +69,9 @@ static mlir::Value scanNamedGraph(ConversionPatternRewriter& rewriter, mlir::Loc
    return rewriter.create<gsubop::ScanGraphOp>(loc, namedGraph.externalGraph, nodeSetDef, edgeSetDef);
 }
 template<typename ColumnAttrT>
-mlir::Value scanNamedGraph(ConversionPatternRewriter& rewriter, mlir::Location loc, ColumnAttrT graphAttr, NamedGraphMapper& graphs, ExternalGraphMapper& externalGraphs, bool uniqueScope = false) {
+NamedGraph getExternalGraph(ConversionPatternRewriter& rewriter, mlir::Location loc, ColumnAttrT graphAttr, ExternalGraphMapper& externalGraphs) {
    auto ctxt = rewriter.getContext();
    auto& columnManager = ctxt->getLoadedDialect<tuples::TupleStreamDialect>()->getColumnManager();
-   auto graphRef = graphAttr.getName();
    auto [graphGroup, graphName] = splitGraphRef(graphAttr);
    auto graphRefType = mlir::cast<gpm::GraphReferenceType>(graphAttr.getColumn().type);
    auto graphNameAttr = graphRefType.getName();
@@ -91,9 +90,14 @@ mlir::Value scanNamedGraph(ConversionPatternRewriter& rewriter, mlir::Location l
       auto edgeSetDef = &createDef(columnManager, graphGroup, graphName + "_ex", edgeSetType).getColumn();
       idIt = externalGraphs.insert({identity, NamedGraph{graphType, nodeSetDef, edgeSetDef, externalGraph}}).first;
    }
-   NamedGraph namedGraph = idIt->second;
+   return idIt->second;
+}
+template<typename ColumnAttrT>
+mlir::Value scanNamedGraph(ConversionPatternRewriter& rewriter, mlir::Location loc, ColumnAttrT graphAttr, NamedGraphMapper& graphs, ExternalGraphMapper& externalGraphs, bool uniqueScope = false) {
+   auto [graphGroup, graphName] = splitGraphRef(graphAttr);
+   NamedGraph namedGraph = getExternalGraph(rewriter, loc, graphAttr, externalGraphs);
    auto scan = scanNamedGraph(rewriter, loc, namedGraph, graphGroup, graphName, uniqueScope);
-   graphs.insert({graphRef, namedGraph});
+   graphs.insert({graphAttr.getName(), namedGraph});
    return scan;
 }
 static bool isRelAlgOperator(mlir::Operation* op) {
@@ -337,7 +341,6 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
       auto* ctxt = rewriter.getContext();
       auto loc = pathOp.getLoc();
       auto& memberManager = ctxt->getLoadedDialect<subop::SubOperatorDialect>()->getMemberManager();
-      auto i32Type = rewriter.getI32Type();
 
       PathTerm terms[2];
       for (auto [i, term] : llvm::enumerate(std::array<mlir::Attribute, 2>{pathOp.getS(), pathOp.getO()})) {
@@ -405,20 +408,39 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
             return edgeEndpointId(graphStream, true, predicates, idRef);
          });
       }
-      auto anchorKey = createMember(ctxt, "path_anchor", i32Type);
-      mlir::Value anchors;
-      mlir::Value frontier = emitter.emitFrontier(anchorKey, anchors);
-
-      subop::Member visitedStart;
-      subop::Member visitedNode;
-      subop::Member visitedSeen;
-      subop::MapType visitedType;
-      mlir::Value visited = emitter.emitVisited(anchorKey, anchors, visitedType, visitedStart, visitedNode, visitedSeen);
-
-      visited = emitter.emitStep(frontier, visited, visitedType, visitedSeen);
-
-      mlir::Value lowered = emitter.finish(adaptor.getRel(), visited, terms[0], terms[1], visitedStart, visitedNode);
+      auto visited = emitter.emitPaths();
+      mlir::Value lowered = emitter.finish(adaptor.getRel(), visited, terms[0], terms[1]);
       replaceGraphPatternOp(pathOp, lowered, rewriter);
+      return success();
+   }
+};
+
+class CbdLowering : public mlir::OpConversionPattern<gpm::CbdOp> {
+   ExternalGraphMapper& externalGraphs;
+
+   public:
+   CbdLowering(mlir::TypeConverter& typeConverter, mlir::MLIRContext* context, ExternalGraphMapper& externalGraphs)
+      : mlir::OpConversionPattern<gpm::CbdOp>(typeConverter, context), externalGraphs(externalGraphs) {}
+
+   LogicalResult matchAndRewrite(gpm::CbdOp cbdOp, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override {
+      llvm::SmallVector<tuples::ColumnRefAttr> columns;
+      for (auto resource : cbdOp.getResources()) {
+         auto variable = mlir::dyn_cast<gpm::VariableTermAttr>(resource);
+         if (!variable) continue;
+         auto type = variable.getBindingReference().getColumn().type;
+         if (auto nullable = mlir::dyn_cast_or_null<db::NullableType>(type)) type = nullable.getType();
+         if (!mlir::isa_and_nonnull<variant::VariantType>(type))
+            return cbdOp.emitOpError("resource columns must be variants, run --gpm-unnest-patterns first");
+         columns.push_back(variable.getBindingReference());
+      }
+      NamedGraphMapper localGraphs;
+      localGraphs[cbdOp.getGraphRef().getName()] = getExternalGraph(rewriter, cbdOp.getLoc(), cbdOp.getGraphRef(), externalGraphs);
+      CbdEmitter emitter(rewriter, localGraphs, cbdOp, cbdOp.getGraphRef());
+      for (auto [i, resource] : llvm::enumerate(cbdOp.getResources())) {
+         if (auto ident = mlir::dyn_cast<gpm::IdentifierTermAttr>(resource)) emitter.addResource(ident, cbdOp.getParamId(i));
+      }
+      if (!columns.empty()) emitter.addResources(adaptor.getRel(), columns);
+      replaceGraphPatternOp(cbdOp, emitter.emitTriples(cbdOp.getSubject(), cbdOp.getPredicate(), cbdOp.getObject()), rewriter);
       return success();
    }
 };
@@ -547,6 +569,7 @@ void GPMToSubOpLoweringPass::runOnOperation() {
    patterns.insert<NodeExpansionLowering>(typeConverter, ctxt, graphs);
    patterns.insert<EdgeExpansionLowering>(typeConverter, ctxt, graphs);
    patterns.insert<PathLowering>(typeConverter, ctxt, graphs);
+   patterns.insert<CbdLowering>(typeConverter, ctxt, externalGraphs);
    patterns.insert<GpmBindingsCompatibleLowering>(typeConverter, ctxt);
    patterns.insert<GetBindingOpLowering>(typeConverter, ctxt);
    patterns.insert<CreateBindingOpLowering>(typeConverter, ctxt);

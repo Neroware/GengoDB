@@ -7,6 +7,8 @@
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 
+#include <rdf4cpp/storage/identifier/RDFNodeType.hpp>
+
 namespace gengodb::compiler::dialect::gpm::lowering {
 using namespace lingodb::compiler::dialect;
 using namespace helpers;
@@ -276,16 +278,27 @@ mlir::Value GraphPatternHelper::filterByIdentifiers(mlir::Value stream, tuples::
     }
     return rewriter.create<gsubop::FilterByIdentifierOp>(loc, stream, edgeRef, idents);
 }
-mlir::Value GraphPatternHelper::step(mlir::Value stream, tuples::ColumnRefAttr fromRef, bool outgoing, llvm::ArrayRef<mlir::Attribute> predicates, tuples::ColumnRefAttr& toRef) {
+mlir::Value GraphPatternHelper::lookupPredicate(mlir::Value stream, tuples::ColumnRefAttr edgeRef, tuples::ColumnRefAttr& rawRef) {
+    gsubop::NodeRefType nodeRefType;
+    return lookupNode(stream, {edgeRef}, gsubop::IdentifierType::get(ctxt), nodeRefType, rawRef,
+        [&](mlir::OpBuilder& b, mlir::Value, mlir::ValueRange args) -> mlir::Value {
+            return b.create<gsubop::GetIdentifierOp>(loc, gsubop::IdentifierType::get(ctxt), args[0]);
+        });
+}
+mlir::Value GraphPatternHelper::nodeEdges(mlir::Value stream, tuples::ColumnRefAttr nodeIdRef, EdgeDirection direction, gsubop::EdgeRefType& edgeRefType, tuples::ColumnRefAttr& edgeRef) {
+    bool outgoing = direction == EdgeDirection::Outgoing;
     gsubop::NodeRefType nodeRefType;
     tuples::ColumnRefAttr nodeRef;
-    stream = lookupNode(stream, fromRef, nodeRefType, nodeRef);
+    stream = lookupNode(stream, nodeIdRef, nodeRefType, nodeRef);
     auto edgeMember = outgoing ? nodeRefType.getOutgoingMembers().getMembers()[0] : nodeRefType.getIncomingMembers().getMembers()[0];
     auto [edgesDef, edgesRef] = createColumn(memberManager.getType(edgeMember), "edges", outgoing ? "outgoing" : "incoming");
     stream = rewriter.create<subop::GatherOp>(loc, stream, nodeRef, createColumnDefMemberMappingAttr(ctxt, {{edgeMember, edgesDef}}));
+    return scanEdges(stream, edgesRef, edgeRefType, edgeRef);
+}
+mlir::Value GraphPatternHelper::step(mlir::Value stream, tuples::ColumnRefAttr fromRef, bool outgoing, llvm::ArrayRef<mlir::Attribute> predicates, tuples::ColumnRefAttr& toRef) {
     gsubop::EdgeRefType edgeRefType;
     tuples::ColumnRefAttr edgeRef;
-    stream = scanEdges(stream, edgesRef, edgeRefType, edgeRef);
+    stream = nodeEdges(stream, fromRef, outgoing ? EdgeDirection::Outgoing : EdgeDirection::Incoming, edgeRefType, edgeRef);
     stream = filterByIdentifiers(stream, edgeRef, predicates);
     auto endpointMember = outgoing ? edgeRefType.getToMembers().getMembers()[0] : edgeRefType.getFromMembers().getMembers()[0];
     tuples::ColumnRefAttr rawRef;
@@ -369,12 +382,8 @@ mlir::Value TripleEmitter::emitPredicate(mlir::Value stream, tuples::ColumnRefAt
     if (auto constPred = mlir::dyn_cast<IdentifierTermAttr>(pTerm)) {
         return filterByIdentifier(stream, edgeRef, constPred, paramId);
     }
-    gsubop::NodeRefType nodeRefType;
     tuples::ColumnRefAttr rawRef;
-    stream = lookupNode(stream, {edgeRef}, gsubop::IdentifierType::get(ctxt), nodeRefType, rawRef,
-        [&](mlir::OpBuilder& b, mlir::Value, mlir::ValueRange args) -> mlir::Value {
-            return b.create<gsubop::GetIdentifierOp>(loc, gsubop::IdentifierType::get(ctxt), args[0]);
-        });
+    stream = lookupPredicate(stream, edgeRef, rawRef);
     return finish(stream, pTerm, rawRef);
 }
 mlir::Value TripleEmitter::emitTerm(mlir::Value stream, mlir::Attribute term, Member nodeMember, tuples::ColumnRefAttr edgeRef, std::optional<size_t> paramId) {
@@ -386,121 +395,158 @@ mlir::Value TripleEmitter::emitTerm(mlir::Value stream, mlir::Attribute term, Me
     return finish(stream, term, rawRef);
 }
 
-mlir::Value PathPatternEmitter::emitFrontier(Member& anchorKey, mlir::Value& anchors) {
+subop::Member ClosureEmitter::keyMember(const std::string& state, size_t i) {
+    return createMember(ctxt, prefix + "_" + state + "_" + keyNames[i], rewriter.getI32Type());
+}
+llvm::SmallVector<subop::Member> ClosureEmitter::keyMembers(const std::string& state) {
+    llvm::SmallVector<subop::Member> members;
+    for (size_t i = 0; i < keyNames.size(); ++i) members.push_back(keyMember(state, i));
+    return members;
+}
+mlir::Value ClosureEmitter::emitFrontier(Member& anchorKey, mlir::Value& anchors) {
     auto i32Type = rewriter.getI32Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
+    anchorKey = createMember(ctxt, prefix + "_anchor", i32Type);
     auto anchorsType = subop::MapType::get(ctxt, createStateMembersAttr(ctxt, {anchorKey}), createStateMembersAttr(ctxt, {}), false);
     anchors = rewriter.create<subop::GenericCreateOp>(loc, anchorsType);
     for (auto [anchorStream, anchorIdRef] : this->anchors) {
-        auto [refDef, refRef] = createColumn(subop::LookupEntryRefType::get(ctxt, anchorsType), "path", "anchorref");
+        auto [refDef, refRef] = createColumn(subop::LookupEntryRefType::get(ctxt, anchorsType), prefix, "anchorref");
         auto insertAnchors = rewriter.create<subop::LookupOrInsertOp>(loc, tupleStreamType, anchorStream, anchors, rewriter.getArrayAttr({anchorIdRef}), refDef);
         insertAnchors.getEqFn().push_back(createI32EqBlock(rewriter, loc, 1));
         insertAnchors.getInitFn().push_back(createInitBlock(rewriter, loc, {}));
     }
-    auto f0Start = createMember(ctxt, "path_f0_start", i32Type);
-    auto f0Node = createMember(ctxt, "path_f0_node", i32Type);
-    auto frontierType = subop::BufferType::get(ctxt, createStateMembersAttr(ctxt, {f0Start, f0Node}));
+    auto frontierKeys = keyMembers("f0");
+    auto frontierType = subop::BufferType::get(ctxt, createStateMembersAttr(ctxt, frontierKeys));
     mlir::Value frontier = rewriter.create<subop::GenericCreateOp>(loc, frontierType);
-    auto [idDef, idRef] = createColumn(i32Type, "path", "anchor_id");
+    auto [idDef, idRef] = createColumn(i32Type, prefix, "anchor_id");
     mlir::Value scan = rewriter.create<subop::ScanOp>(loc, anchors, createColumnDefMemberMappingAttr(ctxt, {{anchorKey, idDef}}));
-    rewriter.create<subop::MaterializeOp>(loc, scan, frontier, subop::ColumnRefMemberMappingAttr::get(ctxt, {{f0Start, idRef}, {f0Node, idRef}}));
+    llvm::SmallVector<subop::RefMappingPairT> mapping;
+    for (const auto& key : frontierKeys) mapping.push_back({key, idRef});
+    rewriter.create<subop::MaterializeOp>(loc, scan, frontier, subop::ColumnRefMemberMappingAttr::get(ctxt, mapping));
     return frontier;
 }
-mlir::Value PathPatternEmitter::emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen) {
+ClosureEmitter::VisitedSet ClosureEmitter::emitVisited(const Member& anchorKey, mlir::Value anchors, bool includeAnchors) {
     auto i32Type = rewriter.getI32Type();
     auto i1Type = rewriter.getI1Type();
-    auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
-    start = createMember(ctxt, "path_v_start", i32Type);
-    node = createMember(ctxt, "path_v_node", i32Type);
-    seen = createMember(ctxt, "path_v_seen", i1Type);
-    type = subop::MapType::get(ctxt, createStateMembersAttr(ctxt, {start, node}), createStateMembersAttr(ctxt, {seen}), false);
-    mlir::Value visited = rewriter.create<subop::GenericCreateOp>(loc, type);
-    if (zeroLength) {
-        auto [idDef, idRef] = createColumn(i32Type, "path", "anchor_self");
+    VisitedSet visited;
+    visited.keys = keyMembers("v");
+    visited.seen = createMember(ctxt, prefix + "_v_seen", i1Type);
+    visited.type = subop::MapType::get(ctxt, createStateMembersAttr(ctxt, visited.keys), createStateMembersAttr(ctxt, {visited.seen}), false);
+    visited.state = rewriter.create<subop::GenericCreateOp>(loc, visited.type);
+    if (includeAnchors) {
+        auto [idDef, idRef] = createColumn(i32Type, prefix, "anchor_self");
         mlir::Value scan = rewriter.create<subop::ScanOp>(loc, anchors, createColumnDefMemberMappingAttr(ctxt, {{anchorKey, idDef}}));
-        auto [refDef, refRef] = createColumn(subop::LookupEntryRefType::get(ctxt, type), "path", "selfref");
-        auto seed = rewriter.create<subop::LookupOrInsertOp>(loc, tupleStreamType, scan, visited, rewriter.getArrayAttr({idRef, idRef}), refDef);
-        seed.getEqFn().push_back(createI32EqBlock(rewriter, loc, 2));
+        auto [refDef, refRef] = createColumn(subop::LookupEntryRefType::get(ctxt, visited.type), prefix, "selfref");
+        llvm::SmallVector<mlir::Attribute> keyRefs(keyNames.size(), idRef);
+        auto seed = rewriter.create<subop::LookupOrInsertOp>(loc, tuples::TupleStreamType::get(ctxt), scan, visited.state, rewriter.getArrayAttr(keyRefs), refDef);
+        seed.getEqFn().push_back(createI32EqBlock(rewriter, loc, keyNames.size()));
         seed.getInitFn().push_back(createInitBlock(rewriter, loc, {{i1Type, 1}}));
     }
     return visited;
 }
-mlir::Value PathPatternEmitter::emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen) {
+void ClosureEmitter::emitClosure(mlir::Value frontier, const VisitedSet& visited, StepFn buildStep) {
+    const size_t numKeys = keyNames.size();
     auto i32Type = rewriter.getI32Type();
     auto i1Type = rewriter.getI1Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
-    auto fStart = createMember(ctxt, "path_f_start", i32Type);
-    auto fNode = createMember(ctxt, "path_f_node", i32Type);
-    auto frontierType = subop::BufferType::get(ctxt, createStateMembersAttr(ctxt, {fStart, fNode}));
+    // one i32 column per key, defined by the members of a state
+    auto keyColumns = [&](llvm::ArrayRef<Member> members, const std::string& name, llvm::SmallVector<tuples::ColumnRefAttr>& refs) {
+        llvm::SmallVector<subop::DefMappingPairT> mapping;
+        for (size_t i = 0; i < numKeys; ++i) {
+            auto [def, ref] = createColumn(i32Type, prefix, name + keyNames[i]);
+            mapping.push_back({members[i], def});
+            refs.push_back(ref);
+        }
+        return createColumnDefMemberMappingAttr(ctxt, mapping);
+    };
+    auto asArrayAttr = [&](llvm::ArrayRef<tuples::ColumnRefAttr> refs) {
+        return rewriter.getArrayAttr(llvm::SmallVector<mlir::Attribute>(refs.begin(), refs.end()));
+    };
+
+    auto frontierKeys = keyMembers("f");
+    auto frontierType = subop::BufferType::get(ctxt, createStateMembersAttr(ctxt, frontierKeys));
     auto loopOp = rewriter.create<subop::LoopOp>(loc, mlir::TypeRange{frontierType}, mlir::ValueRange{frontier});
     auto* body = new mlir::Block;
     mlir::Value frontierArg = body->addArgument(frontierType, loc);
     loopOp.getBodyRegion().push_back(body);
+
+    mlir::OpBuilder::InsertionGuard guard(rewriter);
+    rewriter.setInsertionPointToStart(body);
+    auto nextKeys = keyMembers("n");
+    mlir::Value next = rewriter.create<subop::GenericCreateOp>(loc, subop::BufferType::get(ctxt, createStateMembersAttr(ctxt, nextKeys)));
+    auto candKeys = keyMembers("c");
+    auto candType = subop::MapType::get(ctxt, createStateMembersAttr(ctxt, candKeys), createStateMembersAttr(ctxt, {}), false);
+    mlir::Value cand = rewriter.create<subop::GenericCreateOp>(loc, candType);
+    auto goMember = createMember(ctxt, prefix + "_go", i1Type);
+    auto goType = subop::SimpleStateType::get(ctxt, createStateMembersAttr(ctxt, {goMember}));
+    auto goCreate = rewriter.create<subop::CreateSimpleStateOp>(loc, goType);
+    goCreate.getInitFn().push_back(createInitBlock(rewriter, loc, {{i1Type, 0}}));
+    mlir::Value go = goCreate.getRes();
+
+    // one step from the frontier, deduplicated within the iteration
+    llvm::SmallVector<tuples::ColumnRefAttr> currentRefs;
+    auto currentMapping = keyColumns(frontierKeys, "", currentRefs);
+    mlir::Value graphStream = scanNamedGraph(rewriter, loc, getGraph(), group, graph);
+    mlir::Value stepStream = graphHelper.attachGraph(graphStream, getGraph(), [&](mlir::Value, mlir::Value, mlir::Value) -> mlir::Value {
+        return rewriter.create<subop::ScanOp>(loc, frontierArg, currentMapping);
+    });
+    llvm::SmallVector<tuples::ColumnRefAttr> reachedRefs;
+    stepStream = buildStep(stepStream, currentRefs, reachedRefs);
+    assert(reachedRefs.size() == numKeys && "a step must define every key");
     {
-        mlir::OpBuilder::InsertionGuard guard(rewriter);
-        rewriter.setInsertionPointToStart(body);
-        auto nStart = createMember(ctxt, "path_n_start", i32Type);
-        auto nNode = createMember(ctxt, "path_n_node", i32Type);
-        auto nextType = subop::BufferType::get(ctxt, createStateMembersAttr(ctxt, {nStart, nNode}));
-        mlir::Value next = rewriter.create<subop::GenericCreateOp>(loc, nextType);
-        auto cStart = createMember(ctxt, "path_c_start", i32Type);
-        auto cNode = createMember(ctxt, "path_c_node", i32Type);
-        auto candType = subop::MapType::get(ctxt, createStateMembersAttr(ctxt, {cStart, cNode}), createStateMembersAttr(ctxt, {}), false);
-        mlir::Value cand = rewriter.create<subop::GenericCreateOp>(loc, candType);
-        auto goMember = createMember(ctxt, "path_go", i1Type);
-        auto goType = subop::SimpleStateType::get(ctxt, createStateMembersAttr(ctxt, {goMember}));
-        auto goCreate = rewriter.create<subop::CreateSimpleStateOp>(loc, goType);
-        goCreate.getInitFn().push_back(createInitBlock(rewriter, loc, {{i1Type, 0}}));
-        mlir::Value go = goCreate.getRes();
+        auto [refDef, refRef] = createColumn(subop::LookupEntryRefType::get(ctxt, candType), prefix, "candref");
+        auto insertCand = rewriter.create<subop::LookupOrInsertOp>(loc, tupleStreamType, stepStream, cand, asArrayAttr(reachedRefs), refDef);
+        insertCand.getEqFn().push_back(createI32EqBlock(rewriter, loc, numKeys));
+        insertCand.getInitFn().push_back(createInitBlock(rewriter, loc, {}));
+    }
 
-        // step (s, n) -p-> (s, m), deduplicated within the iteration
-        auto [sDef, sRef] = createColumn(i32Type, "path", "start");
-        auto [nDef, nRef] = createColumn(i32Type, "path", "node");
-        mlir::Value graphStream = scanNamedGraph(rewriter, loc, getGraph(), group, graph);
-        mlir::Value stepStream = graphHelper.attachGraph(graphStream, getGraph(), [&](mlir::Value, mlir::Value, mlir::Value) -> mlir::Value {
-            return rewriter.create<subop::ScanOp>(loc, frontierArg, createColumnDefMemberMappingAttr(ctxt, {{fStart, sDef}, {fNode, nDef}}));
-        });
-        tuples::ColumnRefAttr mRef;
-        stepStream = step(stepStream, nRef, forward, predicates, mRef);
-        {
-            auto [refDef, refRef] = createColumn(subop::LookupEntryRefType::get(ctxt, candType), "path", "candref");
-            auto insertCand = rewriter.create<subop::LookupOrInsertOp>(loc, tupleStreamType, stepStream, cand, rewriter.getArrayAttr({sRef, mRef}), refDef);
-            insertCand.getEqFn().push_back(createI32EqBlock(rewriter, loc, 2));
-            insertCand.getInitFn().push_back(createInitBlock(rewriter, loc, {}));
-        }
-
-        auto [dsDef, dsRef] = createColumn(i32Type, "path", "delta_start");
-        auto [dnDef, dnRef] = createColumn(i32Type, "path", "delta_node");
-        mlir::Value delta = rewriter.create<subop::ScanOp>(loc, cand, createColumnDefMemberMappingAttr(ctxt, {{cStart, dsDef}, {cNode, dnDef}}));
-        auto [visRefDef, visRef] = createColumn(subop::LookupEntryRefType::get(ctxt, type), "path", "visref");
-        auto lookupVisited = rewriter.create<subop::LookupOrInsertOp>(loc, tupleStreamType, delta, visited, rewriter.getArrayAttr({dsRef, dnRef}), visRefDef);
-        lookupVisited.getEqFn().push_back(createI32EqBlock(rewriter, loc, 2));
-        lookupVisited.getInitFn().push_back(createInitBlock(rewriter, loc, {{i1Type, 0}}));
-        auto [seenDef, seenRef] = createColumn(i1Type, "path", "seen");
-        delta = rewriter.create<subop::GatherOp>(loc, lookupVisited.getRes(), visRef, createColumnDefMemberMappingAttr(ctxt, {{seen, seenDef}}));
-        delta = rewriter.create<subop::FilterOp>(loc, delta, subop::FilterSemantic::none_true, rewriter.getArrayAttr({seenRef}));
-        auto [trueDef, trueRef] = createColumn(i1Type, "path", "true");
-        {
-            subop::MapCreationHelper helper(ctxt);
-            helper.buildBlock(rewriter, [&](mlir::OpBuilder& b) {
+    llvm::SmallVector<tuples::ColumnRefAttr> deltaRefs;
+    auto deltaMapping = keyColumns(candKeys, "delta_", deltaRefs);
+    mlir::Value delta = rewriter.create<subop::ScanOp>(loc, cand, deltaMapping);
+    auto [visRefDef, visRef] = createColumn(subop::LookupEntryRefType::get(ctxt, visited.type), prefix, "visref");
+    auto lookupVisited = rewriter.create<subop::LookupOrInsertOp>(loc, tupleStreamType, delta, visited.state, asArrayAttr(deltaRefs), visRefDef);
+    lookupVisited.getEqFn().push_back(createI32EqBlock(rewriter, loc, numKeys));
+    lookupVisited.getInitFn().push_back(createInitBlock(rewriter, loc, {{i1Type, 0}}));
+    auto [seenDef, seenRef] = createColumn(i1Type, prefix, "seen");
+    delta = rewriter.create<subop::GatherOp>(loc, lookupVisited.getRes(), visRef, createColumnDefMemberMappingAttr(ctxt, {{visited.seen, seenDef}}));
+    delta = rewriter.create<subop::FilterOp>(loc, delta, subop::FilterSemantic::none_true, rewriter.getArrayAttr({seenRef}));
+    auto [trueDef, trueRef] = createColumn(i1Type, prefix, "true");
+    {
+        subop::MapCreationHelper helper(ctxt);
+        helper.buildBlock(rewriter, [&](mlir::OpBuilder& b) {
             mlir::Value trueValue = b.create<mlir::arith::ConstantIntOp>(loc, 1, i1Type);
             b.create<tuples::ReturnOp>(loc, trueValue);
-            });
-            auto mapOp = rewriter.create<subop::MapOp>(loc, tupleStreamType, delta, rewriter.getArrayAttr({trueDef}), helper.getColRefs());
-            mapOp.getFn().push_back(helper.getMapBlock());
-            delta = mapOp.getResult();
-        }
-        rewriter.create<subop::ScatterOp>(loc, delta, visRef, subop::ColumnRefMemberMappingAttr::get(ctxt, {{seen, trueRef}}));
-        rewriter.create<subop::MaterializeOp>(loc, delta, next, subop::ColumnRefMemberMappingAttr::get(ctxt, {{nStart, dsRef}, {nNode, dnRef}}));
-
-        auto [goRefDef, goRef] = createColumn(subop::EntryRefType::get(ctxt, goType), "path", "goref");
-        mlir::Value goStream = rewriter.create<subop::LookupOp>(loc, tupleStreamType, delta, go, rewriter.getArrayAttr({}), goRefDef);
-        rewriter.create<subop::ScatterOp>(loc, goStream, goRef, subop::ColumnRefMemberMappingAttr::get(ctxt, {{goMember, trueRef}}));
-        rewriter.create<subop::LoopContinueOp>(loc, go, subop::MemberAttr::get(ctxt, goMember), mlir::ValueRange{next});
+        });
+        auto mapOp = rewriter.create<subop::MapOp>(loc, tupleStreamType, delta, rewriter.getArrayAttr({trueDef}), helper.getColRefs());
+        mapOp.getFn().push_back(helper.getMapBlock());
+        delta = mapOp.getResult();
     }
+    rewriter.create<subop::ScatterOp>(loc, delta, visRef, subop::ColumnRefMemberMappingAttr::get(ctxt, {{visited.seen, trueRef}}));
+    llvm::SmallVector<subop::RefMappingPairT> nextMapping;
+    for (size_t i = 0; i < numKeys; ++i) nextMapping.push_back({nextKeys[i], deltaRefs[i]});
+    rewriter.create<subop::MaterializeOp>(loc, delta, next, subop::ColumnRefMemberMappingAttr::get(ctxt, nextMapping));
+
+    auto [goRefDef, goRef] = createColumn(subop::EntryRefType::get(ctxt, goType), prefix, "goref");
+    mlir::Value goStream = rewriter.create<subop::LookupOp>(loc, tupleStreamType, delta, go, rewriter.getArrayAttr({}), goRefDef);
+    rewriter.create<subop::ScatterOp>(loc, goStream, goRef, subop::ColumnRefMemberMappingAttr::get(ctxt, {{goMember, trueRef}}));
+    rewriter.create<subop::LoopContinueOp>(loc, go, subop::MemberAttr::get(ctxt, goMember), mlir::ValueRange{next});
+}
+
+ClosureEmitter::VisitedSet PathPatternEmitter::emitPaths() {
+    Member anchorKey;
+    mlir::Value anchorSet;
+    mlir::Value frontier = emitFrontier(anchorKey, anchorSet);
+    auto visited = emitVisited(anchorKey, anchorSet, zeroLength);
+    // (s, n) -p-> (s, m)
+    emitClosure(frontier, visited, [&](mlir::Value stream, llvm::ArrayRef<tuples::ColumnRefAttr> keys, llvm::SmallVector<tuples::ColumnRefAttr>& nextKeys) {
+        tuples::ColumnRefAttr reachedRef;
+        stream = step(stream, keys[1], forward, predicates, reachedRef);
+        nextKeys = {keys[0], reachedRef};
+        return stream;
+    });
     return visited;
 }
-mlir::Value PathPatternEmitter::finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node) {
+mlir::Value PathPatternEmitter::finish(mlir::Value stream, const VisitedSet& visited, const PathTerm& startNode, const PathTerm& endNode) {
     auto i32Type = rewriter.getI32Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
     const PathTerm& anchor = forward ? startNode : endNode;
@@ -511,7 +557,7 @@ mlir::Value PathPatternEmitter::finish(mlir::Value stream, mlir::Value visited, 
     auto [vsDef, vsRef] = createColumn(i32Type, "path", "visited_start");
     auto [vnDef, vnRef] = createColumn(i32Type, "path", "visited_node");
     mlir::Value out = graphHelper.attachGraph(stream, getGraph(), [&](mlir::Value, mlir::Value, mlir::Value) -> mlir::Value {
-        return rewriter.create<subop::ScanOp>(loc, visited, createColumnDefMemberMappingAttr(ctxt, {{start, vsDef}, {node, vnDef}}));
+        return rewriter.create<subop::ScanOp>(loc, visited.state, createColumnDefMemberMappingAttr(ctxt, {{visited.keys[0], vsDef}, {visited.keys[1], vnDef}}));
     });
     if (other.ident) {
         // both ends constant: keep the pair iff it ends at the object
@@ -543,6 +589,96 @@ mlir::Value PathPatternEmitter::finish(mlir::Value stream, mlir::Value visited, 
         out = rewriter.create<subop::UnionOp>(loc, tupleStreamType, mlir::ValueRange{out, outside});
     }
     return out;
+}
+
+mlir::Value CbdEmitter::scanGraph(llvm::function_ref<mlir::Value()> buildInner) {
+    getGraph() = inputGraph;
+    mlir::Value graphStream = scanNamedGraph(rewriter, loc, getGraph(), group, graph);
+    if (!buildInner) return graphStream;
+    return graphHelper.attachGraph(graphStream, getGraph(), [&](mlir::Value, mlir::Value, mlir::Value) { return buildInner(); });
+}
+void CbdEmitter::addResource(IdentifierTermAttr ident, std::optional<size_t> paramId) {
+    tuples::ColumnRefAttr idRef;
+    mlir::Value stream = nodeId(scanGraph(nullptr), ident, idRef, paramId);
+    addAnchor(stream, idRef);
+}
+void CbdEmitter::addResources(mlir::Value stream, llvm::ArrayRef<tuples::ColumnRefAttr> columns) {
+    // resolving a value drops the solutions where it is not a node, so every column needs a scan of its own
+    llvm::SmallVector<Member> members;
+    llvm::SmallVector<subop::RefMappingPairT> stored;
+    for (auto column : columns) {
+        members.push_back(createMember(ctxt, "cbd_resource", column.getColumn().type));
+        stored.push_back({members.back(), column});
+    }
+    mlir::Value solutions = rewriter.create<subop::GenericCreateOp>(loc, subop::BufferType::get(ctxt, createStateMembersAttr(ctxt, members)));
+    rewriter.create<subop::MaterializeOp>(loc, stream, solutions, subop::ColumnRefMemberMappingAttr::get(ctxt, stored));
+
+    auto variantType = variant::VariantType::get(ctxt);
+    for (auto [member, column] : llvm::zip(members, columns)) {
+        auto [valueDef, valueRef] = createColumn(column.getColumn().type, "cbd", "resource");
+        auto valueMapping = createColumnDefMemberMappingAttr(ctxt, {{member, valueDef}});
+        mlir::Value values = scanGraph([&]() -> mlir::Value { return rewriter.create<subop::ScanOp>(loc, solutions, valueMapping); });
+        tuples::ColumnRefAttr resourceRef = valueRef;
+        if (mlir::isa<db::NullableType>(column.getColumn().type)) {
+            auto mapValue = [&](mlir::Value input, tuples::ColumnDefAttr def, llvm::function_ref<mlir::Value(mlir::OpBuilder&, mlir::Value)> fn) {
+                subop::MapCreationHelper helper(ctxt);
+                helper.buildBlock(rewriter, [&](mlir::OpBuilder& b) { b.create<tuples::ReturnOp>(loc, fn(b, helper.access(resourceRef, loc))); });
+                auto mapOp = rewriter.create<subop::MapOp>(loc, tuples::TupleStreamType::get(ctxt), input, rewriter.getArrayAttr({def}), helper.getColRefs());
+                mapOp.getFn().push_back(helper.getMapBlock());
+                return mapOp.getResult();
+            };
+            auto [unboundDef, unboundRef] = createColumn(rewriter.getI1Type(), "cbd", "unbound");
+            values = mapValue(values, unboundDef, [&](mlir::OpBuilder& b, mlir::Value value) -> mlir::Value { return b.create<db::IsNullOp>(loc, value); });
+            values = rewriter.create<subop::FilterOp>(loc, values, subop::FilterSemantic::none_true, rewriter.getArrayAttr({unboundRef}));
+            auto [boundDef, boundRef] = createColumn(variantType, "cbd", "bound");
+            values = mapValue(values, boundDef, [&](mlir::OpBuilder& b, mlir::Value value) -> mlir::Value { return b.create<db::NullableGetVal>(loc, value); });
+            resourceRef = boundRef;
+        }
+        gsubop::NodeRefType nodeRefType;
+        tuples::ColumnRefAttr nodeRef, idRef;
+        values = resolveNode(values, resourceRef, nodeRefType, nodeRef);
+        values = graphHelper.nodeId(values, nodeRef, nodeRefType, idRef);
+        addAnchor(values, idRef);
+    }
+}
+mlir::Value CbdEmitter::filterBlankNodes(mlir::Value stream, tuples::ColumnRefAttr nodeRef) {
+    auto [blankDef, blankRef] = createColumn(rewriter.getI1Type(), "cbd", "isblank");
+    subop::MapCreationHelper helper(ctxt);
+    helper.buildBlock(rewriter, [&](mlir::OpBuilder& b) {
+        mlir::Value type = b.create<db::RuntimeCall>(loc, b.getI32Type(), "RdfNodeType", mlir::ValueRange{helper.access(nodeRef, loc)}).getRes();
+        mlir::Value blankNode = b.create<mlir::arith::ConstantIntOp>(loc, static_cast<int32_t>(rdf4cpp::storage::identifier::RDFNodeType::BNode), b.getI32Type());
+        b.create<tuples::ReturnOp>(loc, mlir::Value(b.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::eq, type, blankNode)));
+    });
+    auto mapOp = rewriter.create<subop::MapOp>(loc, tuples::TupleStreamType::get(ctxt), stream, rewriter.getArrayAttr({blankDef}), helper.getColRefs());
+    mapOp.getFn().push_back(helper.getMapBlock());
+    return rewriter.create<subop::FilterOp>(loc, mapOp.getResult(), subop::FilterSemantic::all_true, rewriter.getArrayAttr({blankRef}));
+}
+mlir::Value CbdEmitter::emitTriples(tuples::ColumnDefAttr subject, tuples::ColumnDefAttr predicate, tuples::ColumnDefAttr object) {
+    Member anchorKey;
+    mlir::Value anchorSet;
+    mlir::Value frontier = emitFrontier(anchorKey, anchorSet);
+    auto visited = emitVisited(anchorKey, anchorSet, true);
+    emitClosure(frontier, visited, [&](mlir::Value stream, llvm::ArrayRef<tuples::ColumnRefAttr> keys, llvm::SmallVector<tuples::ColumnRefAttr>& nextKeys) {
+        gsubop::EdgeRefType edgeRefType;
+        tuples::ColumnRefAttr edgeRef, objectRef, objectIdRef;
+        stream = nodeEdges(stream, keys[0], EdgeDirection::Outgoing, edgeRefType, edgeRef);
+        auto objectMember = edgeRefType.getToMembers().getMembers()[0];
+        stream = emitEdgeToNode(stream, edgeRef, objectMember, objectRef);
+        stream = filterBlankNodes(stream, objectRef);
+        stream = graphHelper.nodeId(stream, objectRef, mlir::cast<gsubop::NodeRefType>(memberManager.getType(objectMember)), objectIdRef);
+        nextKeys = {objectIdRef};
+        return stream;
+    });
+
+    auto [idDef, idRef] = createColumn(rewriter.getI32Type(), "cbd", "described");
+    auto idMapping = createColumnDefMemberMappingAttr(ctxt, {{visited.keys[0], idDef}});
+    mlir::Value stream = scanGraph([&]() -> mlir::Value { return rewriter.create<subop::ScanOp>(loc, visited.state, idMapping); });
+    gsubop::EdgeRefType edgeRefType;
+    tuples::ColumnRefAttr edgeRef, subjectRef, predicateRef, objectRef;
+    stream = nodeEdges(stream, idRef, EdgeDirection::Outgoing, edgeRefType, edgeRef);
+    stream = wrapNode(emitEdgeToNode(stream, edgeRef, edgeRefType.getFromMembers().getMembers()[0], subjectRef), subjectRef, subject);
+    stream = wrapNode(lookupPredicate(stream, edgeRef, predicateRef), predicateRef, predicate);
+    return wrapNode(emitEdgeToNode(stream, edgeRef, edgeRefType.getToMembers().getMembers()[0], objectRef), objectRef, object);
 }
 
 } // namespace gengodb::compiler::dialect::gpm::lowering

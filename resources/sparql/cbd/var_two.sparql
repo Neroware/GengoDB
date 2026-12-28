@@ -1,0 +1,4 @@
+# two variables
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x ?y WHERE { ?x ex:knows ?y }

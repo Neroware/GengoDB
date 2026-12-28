@@ -85,6 +85,8 @@ struct GraphPatternHelper {
     mlir::Value lookupEdge(mlir::Value stream, llvm::ArrayRef<tuples::ColumnRefAttr> columns, mlir::Type keyType,
         gsubop::EdgeRefType& edgeRefType, tuples::ColumnRefAttr& edgeRef, BuildKeyFn buildKey, RefApplyFn refineScan = nullptr, RefApplyFn refineLookup = nullptr);
     mlir::Value nodeId(mlir::Value stream, IdentifierTermAttr ident, tuples::ColumnRefAttr& idRef, std::optional<size_t> paramId = std::nullopt);
+    mlir::Value lookupPredicate(mlir::Value stream, tuples::ColumnRefAttr edgeRef, tuples::ColumnRefAttr& rawRef);
+    mlir::Value nodeEdges(mlir::Value stream, tuples::ColumnRefAttr nodeIdRef, EdgeDirection direction, gsubop::EdgeRefType& edgeRefType, tuples::ColumnRefAttr& edgeRef);
     mlir::Value step(mlir::Value stream, tuples::ColumnRefAttr fromRef, bool outgoing, llvm::ArrayRef<mlir::Attribute> predicates, tuples::ColumnRefAttr& toRef);
 
     void setUseEdgeWeights(bool useEdgeWeights) { this->useEdgeWeights = useEdgeWeights; }
@@ -137,7 +139,39 @@ class TripleEmitter : public GraphPatternHelper {
     mlir::Value emitTruthDegree(mlir::Value stream, gsubop::EdgeRefType edgeRefType, tuples::ColumnRefAttr edgeRef);
 }; // TripleEmitter
 
-class PathPatternEmitter : public GraphPatternHelper {
+// Semi-naive fixpoint over the nodes of a graph. The state is a set of keys (tuples of node ids), starting from the anchors.
+class ClosureEmitter : public GraphPatternHelper {
+    public:
+    struct VisitedSet {
+        mlir::Value state;
+        subop::MapType type;
+        llvm::SmallVector<subop::Member> keys;
+        subop::Member seen;
+    };
+    // extends a stream over the current frontier by the keys that are reachable in one step
+    using StepFn = llvm::function_ref<mlir::Value(mlir::Value stream, llvm::ArrayRef<tuples::ColumnRefAttr> keys, llvm::SmallVector<tuples::ColumnRefAttr>& nextKeys)>;
+
+    ClosureEmitter(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef,
+        std::string prefix, llvm::ArrayRef<std::string> keyNames)
+            : GraphPatternHelper(rewriter, localGraphs, op, graphRef), inputGraph(getGraph()), prefix(std::move(prefix)), keyNames(keyNames.begin(), keyNames.end()) {}
+
+    void addAnchor(mlir::Value stream, tuples::ColumnRefAttr idRef) { anchors.push_back({stream, idRef}); }
+    // every anchor n starts with the key (n, ..., n)
+    mlir::Value emitFrontier(subop::Member& anchorKey, mlir::Value& anchors);
+    VisitedSet emitVisited(const subop::Member& anchorKey, mlir::Value anchors, bool includeAnchors);
+    void emitClosure(mlir::Value frontier, const VisitedSet& visited, StepFn buildStep);
+
+    protected:
+    subop::Member keyMember(const std::string& state, size_t i);
+    llvm::SmallVector<subop::Member> keyMembers(const std::string& state);
+
+    NamedGraph inputGraph;
+    std::string prefix;
+    llvm::SmallVector<std::string> keyNames;
+    llvm::SmallVector<std::pair<mlir::Value, tuples::ColumnRefAttr>> anchors;
+}; // ClosureEmitter
+
+class PathPatternEmitter : public ClosureEmitter {
     public:
     struct PathTerm {
         const tuples::Column* column = nullptr;
@@ -146,21 +180,32 @@ class PathPatternEmitter : public GraphPatternHelper {
     };
     PathPatternEmitter(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef,
         bool forward, bool zeroLength, llvm::ArrayRef<mlir::Attribute> predicates)
-            : GraphPatternHelper(rewriter, localGraphs, op, graphRef), inputGraph(getGraph()),
+            : ClosureEmitter(rewriter, localGraphs, op, graphRef, "path", {"start", "node"}),
             forward(forward), zeroLength(zeroLength), predicates(predicates.begin(), predicates.end()) {}
 
-    void addAnchor(mlir::Value stream, tuples::ColumnRefAttr idRef) { anchors.push_back({stream, idRef}); }
-    mlir::Value emitFrontier(Member& anchorKey, mlir::Value& anchors);
-    mlir::Value emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen);
-    mlir::Value emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen);
-    mlir::Value finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node);
+    VisitedSet emitPaths();
+    mlir::Value finish(mlir::Value stream, const VisitedSet& visited, const PathTerm& startNode, const PathTerm& endNode);
 
     private:
-    NamedGraph inputGraph;
     bool forward, zeroLength;
     llvm::SmallVector<mlir::Attribute> predicates;
-    llvm::SmallVector<std::pair<mlir::Value, tuples::ColumnRefAttr>> anchors;
 }; // PathPatternEmitter
+
+// Concise Bounded Description without reifications: the closure over blank node objects, starting from the anchors.
+class CbdEmitter : public ClosureEmitter {
+    public:
+    CbdEmitter(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef)
+        : ClosureEmitter(rewriter, localGraphs, op, graphRef, "cbd", {"node"}) {}
+
+    void addResource(IdentifierTermAttr ident, std::optional<size_t> paramId);
+    // describes the nodes bound to the given columns; unbound values and values that are not nodes of the graph are skipped
+    void addResources(mlir::Value stream, llvm::ArrayRef<tuples::ColumnRefAttr> columns);
+    mlir::Value emitTriples(tuples::ColumnDefAttr subject, tuples::ColumnDefAttr predicate, tuples::ColumnDefAttr object);
+
+    private:
+    mlir::Value scanGraph(llvm::function_ref<mlir::Value()> buildInner);
+    mlir::Value filterBlankNodes(mlir::Value stream, tuples::ColumnRefAttr nodeRef);
+}; // CbdEmitter
 
 } // namespace gengodb::compiler::dialect::gpm::lowering
 

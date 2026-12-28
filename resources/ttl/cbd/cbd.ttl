@@ -1,0 +1,47 @@
+@prefix ex: <http://example.org/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# --- chain of blank nodes (depth 3), ending in an IRI whose triples are not part of the description ---
+ex:alice ex:name "Alice"^^xsd:string .
+ex:alice ex:address _:addr .
+_:addr ex:city ex:augsburg .
+_:addr ex:geo _:geo .
+_:geo ex:lat "48.37"^^xsd:double .
+_:geo ex:source _:src .
+_:src ex:provider ex:osm .
+ex:augsburg ex:name "Augsburg"^^xsd:string .
+ex:augsburg ex:mayor _:mayor .
+_:mayor ex:name "Eva"^^xsd:string .
+ex:osm ex:name "OSM"^^xsd:string .
+
+# --- cycle of blank nodes ---
+ex:ring ex:first _:r1 .
+_:r1 ex:next _:r2 .
+_:r2 ex:next _:r3 .
+_:r3 ex:next _:r1 .
+
+# --- blank node self-loop ---
+ex:loop ex:part _:self .
+_:self ex:part _:self .
+
+# --- blank node shared by two resources, over different predicates ---
+ex:carol ex:owns _:car .
+ex:dave ex:drives _:car .
+ex:dave ex:knows ex:carol .
+_:car ex:color "red"^^xsd:string .
+_:car ex:engine _:engine .
+_:engine ex:power "90"^^xsd:int .
+
+# --- blank node without triples of its own ---
+ex:frank ex:owns _:nothing .
+
+# --- a node that occurs only as an object has an empty description ---
+ex:dave ex:likes ex:pizza .
+
+# --- reified statement (rule 3 of the CBD, not included yet) ---
+_:stmt rdf:type rdf:Statement .
+_:stmt rdf:subject ex:alice .
+_:stmt rdf:predicate ex:name .
+_:stmt rdf:object "Alice"^^xsd:string .
+_:stmt ex:statedBy ex:carol .

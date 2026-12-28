@@ -1,0 +1,4 @@
+# blank node that points to itself
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:loop

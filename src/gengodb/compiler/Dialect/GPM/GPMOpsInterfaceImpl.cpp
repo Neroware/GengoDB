@@ -336,6 +336,49 @@ void gpm::PathOp::maskParameters() {
     if (mlir::isa<gpm::IdentifierTermAttr>(getO())) setOAttr(placeholder);
 }
 
+lingodb::compiler::dialect::relalg::ColumnSet gpm::CbdOp::getBoundVariables() {
+    lingodb::compiler::dialect::relalg::ColumnSet bound;
+    for (auto resource : getResources()) {
+        if (auto variable = mlir::dyn_cast<gpm::VariableTermAttr>(resource)) bound.insert(variable.getBindingReference().getColumnPtr().get());
+    }
+    return bound;
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::CbdOp::getCreatedVariables() {
+    lingodb::compiler::dialect::relalg::ColumnSet created;
+    for (auto def : {getSubject(), getPredicate(), getObject()}) created.insert(def.getColumnPtr().get());
+    return created;
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::CbdOp::getUsedVariables() {
+    return getBoundVariables().insert(getCreatedVariables());
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::CbdOp::getAvailableVariables() {
+    return getCreatedVariables();
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::CbdOp::getCreatedColumns() {
+    return getCreatedVariables();
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::CbdOp::getUsedColumns() {
+    return getBoundVariables();
+}
+lingodb::compiler::dialect::relalg::ColumnSet gpm::CbdOp::getAvailableColumns(lingodb::compiler::dialect::relalg::AvailabilityCache&) {
+    return getCreatedColumns();
+}
+bool gpm::CbdOp::canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column) {
+    return getCreatedColumns().contains(column) && lingodb::compiler::dialect::relalg::detail::canColumnReach(getOperation(), source, target, column);
+}
+std::vector<relalg::QueryParamLiteral> gpm::CbdOp::getParamLiterals() {
+    return paramLiterals(getResources().getValue());
+}
+std::optional<size_t> gpm::CbdOp::getParamId(size_t resourceIndex) {
+    return paramIdForSlot(getOperation(), getResources().getValue(), resourceIndex);
+}
+void gpm::CbdOp::maskParameters() {
+    mlir::Attribute placeholder = gpm::IdentifierTermAttr::get(getContext(), mlir::StringAttr::get(getContext(), ""));
+    llvm::SmallVector<mlir::Attribute> masked;
+    for (auto resource : getResources()) masked.push_back(mlir::isa<gpm::IdentifierTermAttr>(resource) ? placeholder : resource);
+    setResourcesAttr(mlir::ArrayAttr::get(getContext(), masked));
+}
+
 bool gpm::BindingsCompatibleOp::isEqualityPred(bool nullsAreEqual) {
     return nullsAreEqual || (!mlir::isa<db::NullableType>(getLhs().getType()) 
         && !mlir::isa<db::NullableType>(getRhs().getType()));

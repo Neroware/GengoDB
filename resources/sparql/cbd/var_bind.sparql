@@ -1,0 +1,4 @@
+# resource from a BIND
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { ex:dave ex:knows ?y BIND(?y AS ?x) }

@@ -42,6 +42,9 @@ namespace gengodb::sparql {
  * - FILTERs are moved to the end of their group (they constrain the whole group, SPARQL 1.1 §18.2.2.6),
  *   top-level conjunctions are split into one FILTER per conjunct.
  *
+ * DESCRIBE: every target occurs once. WHERE {} is removed; only a query without variables among its targets may omit
+ * the WHERE clause.
+ *
  * Hedges: HEDGED(<iri>) with the IRI of a builtin hedge (frdf:Very, ...) becomes the builtin hedge, other hedge IRIs
  * are only resolved.
  *
@@ -60,7 +63,7 @@ class SparqlCanonicalizer {
    void splitConjunction(const std::shared_ptr<ast::Expression>& expression, const location& loc, std::vector<std::shared_ptr<ast::GraphPattern>>& filters);
    std::shared_ptr<ast::Hedge> canonicalizeHedge(const std::shared_ptr<ast::Hedge>& hedge);
    std::shared_ptr<ast::Iri> resolve(const ast::Term& term);
-   void checkSupported(const ast::QueryNode& query);
+   void canonicalizeTargets(ast::DescribeQuery& describe);
 
    std::unique_ptr<TermResolver> terms;
    std::unordered_map<const ast::Term*, std::shared_ptr<ast::Term>> anonymousBlankNodes;

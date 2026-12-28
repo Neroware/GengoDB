@@ -1,0 +1,4 @@
+# the FROM graph is described
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:alice FROM <file://resources/ttl/cbd/cbd.ttl#rdf>

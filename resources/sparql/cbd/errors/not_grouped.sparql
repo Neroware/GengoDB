@@ -1,0 +1,4 @@
+# error: ?n is not grouped
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?n WHERE { ?x ex:name ?n } GROUP BY ?x

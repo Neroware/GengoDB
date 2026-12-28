@@ -1,0 +1,4 @@
+# FILTER below the description
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { ?x ex:name ?n FILTER(?n = "Alice") }

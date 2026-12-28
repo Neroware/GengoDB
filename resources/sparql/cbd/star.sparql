@@ -1,0 +1,5 @@
+# all variables of WHERE
+# oracle: describe-star ?x ?y
+PREFIX ex: <http://example.org/>
+
+DESCRIBE * WHERE { ?x ex:knows ?y }

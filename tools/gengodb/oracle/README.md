@@ -35,33 +35,24 @@ concatenating very large groups.)
 
 ### DESCRIBE
 
-`run-sparql` implements `DESCRIBE` as a frontend rewrite (`Parser::parseDescribe` in
-`include/gengodb/compiler/frontend/SparqlMLIRTranslator.h`) to
-`SELECT DISTINCT ?subject ?predicate ?object`, returning only **rule 1** of the Concise
-Bounded Description: the outgoing triples of each described resource, read from the default
-graph. No blank node closure (rule 2) and no reifications (rule 3), since both need recursion.
-rdflib's `DESCRIBE` returns the full CBD, so `generate_sparql_golden.py` swaps `Graph.cbd` for a
-rule-1-only version while rdflib still picks the described resources. rdflib 7.x crashes on
-`DESCRIBE *`; such a query names the variables the oracle should use instead:
+`run-sparql` answers `DESCRIBE` with the operator `gpm.relalg.cbd`, as a relation
+`(subject, predicate, object)`: **rules 1 and 2** of the
+[Concise Bounded Description](https://www.w3.org/Submission/CBD/), i.e. the outgoing triples of each
+described resource and, recursively, those of every blank node that is an object of such a triple.
+Reifications (rule 3) are not included yet. Resources are always looked up in the default graph (or
+the `FROM` graph), also if a `GRAPH` block binds them.
+
+`generate_sparql_golden.py` therefore calls rdflib's `Graph.cbd` with `include_reifications=False`.
+rdflib 7.x crashes on `DESCRIBE *`; such a query names the variables the oracle should use instead:
 
 ```
 # oracle: describe-star ?p ?x
 ```
 
-Test queries live in `resources/sparql/bsbm/describe/`. Not supported on `DESCRIBE` yet:
-`GROUP BY`/`HAVING`/`ORDER BY`/`LIMIT`/`OFFSET` (they would need a subquery).
-
-Two of them currently `FAIL` on engine bugs that the rewrite exposes (both reproduce with a plain
-`SELECT`, see the comments in the query files):
-
-- `describe/describe_multi.sparql`: a UNION with three branches, two of which join a nested group
-  with a triple pattern, fails in `SubOpToControlFlow` (`subop.nested_map ... Could not resolve
-  column reference @bindings::@s`). Two branches work. Minimal:
-  `SELECT * WHERE { { r:Review2 ?p ?o } UNION { { r:Review1 rev:reviewer ?x } ?x ?p ?o } UNION { { r:Review1 bsbm:reviewFor ?x } ?x ?p ?o } }`
-- `describe/describe_union_partial.sparql`: a FILTER over a UNION that references a variable bound
-  in only one branch aborts (`DenseMap::at failed due to a missing key`). The same FILTER over an
-  OPTIONAL works. Minimal:
-  `SELECT * WHERE { { { r:Review1 rev:reviewer ?a } UNION { r:Review2 bsbm:reviewFor ?x } } FILTER(?x = ?x) }`
+Test queries live in `resources/sparql/cbd/` (blank node chains, cycles, shared blank nodes, solution
+modifiers, ...), `resources/sparql/bsbm/describe/` and `resources/sparql/coffee/describe/`. Keep results
+below 200 rows: `run-sparql` prints only the first and last 100, so larger ones never match. Create the
+database once with `build/sparql resources/ttl/cbd/ < resources/ttl/cbd/initialize.sparql`.
 
 ### Queries without an rdflib fixture
 
@@ -77,13 +68,15 @@ in the query file's header comment.
 - `coffee/agg/agg_computed_alias_chain.sparql` — rdflib leaves `(?c * 2 AS ?d)` unbound when
   `?c` is an aggregate alias defined earlier in the same SELECT. Per spec, SELECT
   expressions are evaluated left to right.
+- `cbd/group_having.sparql` — rdflib does not project the variables of a DESCRIBE with GROUP BY, so
+  its description is empty.
 
 ## Regenerating the fixtures
 
 ```
 pip install rdflib
 python3 tools/gengodb/oracle/generate_golden.py         # GPM MLIR snippets
-python3 tools/gengodb/oracle/generate_sparql_golden.py   # resources/sparql/{coffee,bsbm}
+python3 tools/gengodb/oracle/generate_sparql_golden.py   # resources/sparql/{coffee,bsbm,cbd}
 python3 tools/gengodb/oracle/generate_fuzzy_golden.py    # TRUTH OF queries
 ```
 
@@ -128,7 +121,7 @@ recurs.
   bug in how a custom (application-defined, non-XSD) datatype IRI is carried through
   `run-sparql`'s result printing, not an oracle-translation issue.
 
-Three further queries `FAIL` (crash / non-zero exit, not `MISMATCH` — the frontend
+Two further queries `FAIL` (crash / non-zero exit, not `MISMATCH` — the frontend
 rejects them before producing any rows to compare) on missing SPARQL features:
 `bsbm/6.sparql` (`FILTER REGEX`), `bsbm/12.sparql` (`CONSTRUCT`). A golden fixture exists
 for `6.sparql` (`0` rows — no product labels match `/camera/i` in this dataset) for whenever

@@ -1,0 +1,6 @@
+# bound in the named graph, described in the default graph (same data, but a graph of its own)
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE {
+  GRAPH <file://resources/ttl/coffee/coffee.ttl#rdf> { ?x ex:cup ?c }
+}

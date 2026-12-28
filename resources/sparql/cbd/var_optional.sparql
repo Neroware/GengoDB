@@ -1,0 +1,4 @@
+# ?a is unbound for all solutions except ex:alice
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?a ?x WHERE { ?x ex:name ?n OPTIONAL { ?x ex:address ?a } }

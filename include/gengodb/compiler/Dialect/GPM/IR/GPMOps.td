@@ -86,7 +86,7 @@ def PathOp : GPM_RelAlgOp<"path", [Pure,GPMOperator,Operator,UnaryOperator,Decla
   let summary = "path expansion";
   let arguments = (ins TupleStream:$rel, ColumnRefAttr:$graphRef, AnyAttr:$s, AnyAttr:$o, ArrayAttr:$predicates, I64Attr:$minLength);
   let results = (outs TupleStream:$res);
-  let assemblyFormat = [{  $rel custom<CustRef>($graphRef) `(` custom<Term>($s) `,` custom<Term>($o) `)` `step` `:` custom<PredicateList>($predicates) `min` `:` $minLength attr-dict }];
+  let assemblyFormat = [{  $rel custom<CustRef>($graphRef) `(` custom<Term>($s) `,` custom<Term>($o) `)` `step` `:` custom<TermList>($predicates) `min` `:` $minLength attr-dict }];
   let hasVerifier = 1;
   let extraClassDeclaration = [{
     lingodb::compiler::dialect::relalg::ColumnSet getUsedColumns();
@@ -94,6 +94,30 @@ def PathOp : GPM_RelAlgOp<"path", [Pure,GPMOperator,Operator,UnaryOperator,Decla
     lingodb::compiler::dialect::relalg::ColumnSet getAvailableColumns(lingodb::compiler::dialect::relalg::AvailabilityCache& cache);
     bool canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column);
     std::optional<size_t> getParamId(TripleSlot slot);
+  }];
+}
+
+def CbdOp : GPM_RelAlgOp<"cbd", [Pure,GPMOperator,Operator,UnaryOperator,DeclareOpInterfaceMethods<Parameterizable>]> {
+  let summary = "concise bounded description";
+  let description = [{
+    Describes the given resources (constants, and variables bound by the input solutions) in one graph: all triples whose
+    subject is a resource, and recursively all triples whose subject is a blank node that is the object of such a triple.
+    The result is a set of triples; reifications are not included.
+  }];
+  let arguments = (ins TupleStream:$rel, ColumnRefAttr:$graphRef, ArrayAttr:$resources, ColumnDefAttr:$subject, ColumnDefAttr:$predicate, ColumnDefAttr:$object);
+  let results = (outs TupleStream:$res);
+  let assemblyFormat = [{  $rel custom<CustRef>($graphRef) custom<TermList>($resources) `->` custom<CustDef>($subject) `,` custom<CustDef>($predicate) `,` custom<CustDef>($object) attr-dict }];
+  let hasVerifier = 1;
+  let extraClassDeclaration = [{
+    lingodb::compiler::dialect::relalg::ColumnSet getBoundVariables();
+    lingodb::compiler::dialect::relalg::ColumnSet getCreatedVariables();
+    lingodb::compiler::dialect::relalg::ColumnSet getUsedVariables();
+    lingodb::compiler::dialect::relalg::ColumnSet getAvailableVariables();
+    lingodb::compiler::dialect::relalg::ColumnSet getUsedColumns();
+    lingodb::compiler::dialect::relalg::ColumnSet getCreatedColumns();
+    lingodb::compiler::dialect::relalg::ColumnSet getAvailableColumns(lingodb::compiler::dialect::relalg::AvailabilityCache& cache);
+    bool canColumnReach(Operator source, Operator target, const lingodb::compiler::dialect::tuples::Column* column);
+    std::optional<size_t> getParamId(size_t resourceIndex);
   }];
 }
 

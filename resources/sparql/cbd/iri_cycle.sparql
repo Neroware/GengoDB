@@ -1,0 +1,4 @@
+# cycle of blank nodes
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:ring

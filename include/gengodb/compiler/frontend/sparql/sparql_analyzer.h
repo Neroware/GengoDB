@@ -69,7 +69,14 @@ class SparqlAnalyzer {
    std::shared_ptr<ast::GraphReference> graphOf(const ast::TriplePattern& triple);
    std::shared_ptr<ast::GraphReference> registerGraph(const std::string& iri);
    VariableMapping resolve(const ast::Expression& expression, const std::set<std::string>& visible, bool all);
-   void analyzeSolutionModifiers(const ast::SelectQuery& select, ast::BoundQuery& result);
+   // projection and modifiers of a query form; projectAll is SELECT * or DESCRIBE *
+   struct SolutionForm {
+      std::string name;
+      bool projectAll;
+      std::vector<std::shared_ptr<ast::ProjectionItem>> projection;
+   };
+   void analyzeSolutionModifiers(const ast::QueryNode& query, const SolutionForm& form, ast::BoundQuery& result);
+   void analyzeDescribe(const ast::DescribeQuery& describe, ast::BoundQuery& result);
    std::shared_ptr<ast::BoundAggregation> analyzeGrouping(const ast::SolutionModifier& modifier, const location& loc, VariableMapping& visible);
    std::shared_ptr<VariableReference> computeArgument(ast::BoundAggregation& aggregation, const std::shared_ptr<ast::Expression>& expression, VariableKind kind, const std::string& prefix);
    std::shared_ptr<VariableReference> bindAggregate(ast::BoundAggregation& aggregation, const ast::AggregateExpression& aggregate);

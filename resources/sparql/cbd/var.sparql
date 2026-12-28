@@ -1,0 +1,4 @@
+# many solutions per resource
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { ?x ?p ?o . ?x ex:name ?n }

@@ -225,7 +225,7 @@ void printPredicateTerm(OpAsmPrinter& p, mlir::Operation* op, mlir::Attribute at
     llvm::interleaveComma(list, p, [&](mlir::Attribute term) { printTerm(p, op, term); });
     p << "]";
 }
-ParseResult parsePredicateList(OpAsmParser& parser, mlir::ArrayAttr& attr) {
+ParseResult parseTermList(OpAsmParser& parser, mlir::ArrayAttr& attr) {
     llvm::SmallVector<mlir::Attribute> terms;
     auto parseElement = [&]() -> ParseResult {
         mlir::Attribute term;
@@ -239,7 +239,7 @@ ParseResult parsePredicateList(OpAsmParser& parser, mlir::ArrayAttr& attr) {
     attr = parser.getBuilder().getArrayAttr(terms);
     return success();
 }
-void printPredicateList(OpAsmPrinter& p, mlir::Operation* op, mlir::ArrayAttr list) {
+void printTermList(OpAsmPrinter& p, mlir::Operation* op, mlir::ArrayAttr list) {
     p << "[";
     llvm::interleaveComma(list, p, [&](mlir::Attribute term) { printTerm(p, op, term); });
     p << "]";
@@ -348,6 +348,26 @@ mlir::LogicalResult verifyExpansionTerms(mlir::Operation* op, mlir::Attribute an
     }
     if (getMinLength() != 0 && getMinLength() != 1) {
         return emitOpError("min must be 0 (p*) or 1 (p+)");
+    }
+    return mlir::success();
+}
+::mlir::LogicalResult gpm::CbdOp::verify() {
+    if (!mlir::isa_and_nonnull<gpm::GraphReferenceType>(getGraphRef().getColumn().type)) {
+        return emitOpError("requires a graph column of type !gpm.graph_ref");
+    }
+    if (getResources().empty()) {
+        return emitOpError("requires at least one resource");
+    }
+    for (auto resource : getResources()) {
+        auto variable = mlir::dyn_cast<gpm::VariableTermAttr>(resource);
+        if (!(variable && variable.hasBinding()) && !mlir::isa<gpm::IdentifierTermAttr>(resource)) {
+            return emitOpError("resources must be bound variable references or identifiers");
+        }
+    }
+    for (auto def : {getSubject(), getPredicate(), getObject()}) {
+        if (!mlir::isa_and_nonnull<variant::VariantType>(def.getColumn().type)) {
+            return emitOpError("subject, predicate and object must be of type !variant.variant");
+        }
     }
     return mlir::success();
 }

@@ -1,0 +1,4 @@
+# the WHERE clause does not restrict constants
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:ring WHERE { ex:nobody ex:name ?n }

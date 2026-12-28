@@ -1,0 +1,13 @@
+# ORDER BY and LIMIT select the described products
+PREFIX inst: <http://www4.wiwiss.fu-berlin.de/bizer/bsbm/v01/instances/>
+PREFIX bsbm: <http://www4.wiwiss.fu-berlin.de/bizer/bsbm/v01/vocabulary/>
+PREFIX rev: <http://purl.org/stuff/rev#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+DESCRIBE ?product WHERE {
+  ?product a inst:ProductType1 .
+  ?product rdfs:label ?label .
+  OPTIONAL { ?product bsbm:productPropertyNumeric4 ?n }
+}
+ORDER BY ?label ?product
+LIMIT 5

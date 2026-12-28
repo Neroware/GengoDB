@@ -188,14 +188,24 @@ struct BoundProjection {
     std::shared_ptr<VariableReference> variable;
 };
 
+// DESCRIBE: the resources are the constants and the projected variables of the query
+struct BoundDescribe {
+    std::shared_ptr<GraphReference> graph;
+    std::vector<std::string> iris;
+    std::shared_ptr<VariableReference> subject;
+    std::shared_ptr<VariableReference> predicate;
+    std::shared_ptr<VariableReference> object;
+};
+
 class BoundQuery {
     public:
     location loc;
     std::vector<std::shared_ptr<GraphReference>> graphs;
-    std::shared_ptr<BoundGroup> where;
+    std::shared_ptr<BoundGroup> where; // null if the result does not depend on it
     std::shared_ptr<BoundAggregation> aggregation;
     std::vector<BoundComputation> selectExpressions;
     std::vector<BoundProjection> projection;
+    std::optional<BoundDescribe> describe;
     bool distinct = false;
     std::vector<BoundOrderKey> orderBy;
     std::optional<uint64_t> limit;

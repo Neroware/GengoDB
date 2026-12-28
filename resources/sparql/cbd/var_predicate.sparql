@@ -1,0 +1,4 @@
+# predicates are not subjects here: empty description
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?p WHERE { ex:alice ?p ?o }

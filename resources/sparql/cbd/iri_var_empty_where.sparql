@@ -1,0 +1,4 @@
+# constants are described even if WHERE has no solutions
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:ring ?x WHERE { ?x ex:knows ex:nobody }

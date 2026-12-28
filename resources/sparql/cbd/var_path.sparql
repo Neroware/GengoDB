@@ -1,0 +1,4 @@
+# starting nodes from a property path
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { ex:ring ex:first ?f . ?f ex:next+ ?x }
