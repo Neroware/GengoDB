@@ -146,7 +146,7 @@ class TriplePatternLowering : public OpConversionPattern<gpm::TriplePatternOp> {
          return failure();
       if (failed(normalized(tripleOp)))
          return failure();
-      TripleEmitter emitter(rewriter, graphs, tripleOp);
+      TripleHelper emitter(rewriter, graphs, tripleOp);
       emitter.setUseEdgeWeights(tripleOp->hasAttr("truthDegr"));
       replaceGraphPatternOp(tripleOp, emitter.lower(adaptor.getRel()), rewriter);
       return success();
@@ -333,7 +333,7 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
       : mlir::OpConversionPattern<gpm::PathOp>(typeConverter, context), graphs(graphs) {}
 
    LogicalResult matchAndRewrite(gpm::PathOp pathOp, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override {
-      using PathTerm = PathPatternEmitter::PathTerm;
+      using PathTerm = PathPatternHelper::PathTerm;
       auto* ctxt = rewriter.getContext();
       auto loc = pathOp.getLoc();
       auto& memberManager = ctxt->getLoadedDialect<subop::SubOperatorDialect>()->getMemberManager();
@@ -364,7 +364,7 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
 
       NamedGraphMapper localGraphs;
       localGraphs[pathOp.getGraphRef().getName()] = graphIt->second;
-      PathPatternEmitter emitter(rewriter, localGraphs, pathOp, pathOp.getGraphRef(), forward, zeroLength, predicates);
+      PathPatternHelper emitter(rewriter, localGraphs, pathOp, pathOp.getGraphRef(), forward, zeroLength, predicates);
       std::string group, graph;
       std::tie(group, graph) = emitter.getGraphName();
 

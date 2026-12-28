@@ -107,7 +107,7 @@ mlir::Value constantNotInGraph(mlir::ConversionPatternRewriter& rewriter, mlir::
 }
 } // end anonymous namespace
 
-TripleEmitter::TripleEmitter(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& graphs, mlir::Operation* op, mlir::DictionaryAttr triple)
+TripleHelper::TripleHelper(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& graphs, mlir::Operation* op, mlir::DictionaryAttr triple)
     : GraphPatternHelper(rewriter, graphs, op, mlir::cast<tuples::ColumnRefAttr>(triple.get("graphRef"))),
     sTerm(triple.get("s")), pTerm(triple.get("p")), oTerm(triple.get("o")),
     truthDegrAttr(mlir::dyn_cast_or_null<tuples::ColumnDefAttr>(triple.get("truthDegr"))) {
@@ -293,7 +293,7 @@ mlir::Value GraphPatternHelper::step(mlir::Value stream, tuples::ColumnRefAttr f
     return graphHelper.nodeId(stream, rawRef, mlir::cast<gsubop::NodeRefType>(memberManager.getType(endpointMember)), toRef);
 }
 
-mlir::Value TripleEmitter::lower(mlir::Value stream, std::optional<gpm::TripleSlot> anchor) {
+mlir::Value TripleHelper::lower(mlir::Value stream, std::optional<gpm::TripleSlot> anchor) {
     gsubop::EdgeRefType edgeRefType;
     tuples::ColumnRefAttr edgeRef;
     bool anchorSubject = anchor.has_value() ? *anchor == gpm::TripleSlot::subject : mlir::isa<gpm::IdentifierTermAttr>(sTerm);
@@ -319,13 +319,13 @@ mlir::Value TripleEmitter::lower(mlir::Value stream, std::optional<gpm::TripleSl
     }
     return stream;
 }
-mlir::Value TripleEmitter::emitTruthDegree(mlir::Value stream, gsubop::EdgeRefType edgeRefType, tuples::ColumnRefAttr edgeRef) {
+mlir::Value TripleHelper::emitTruthDegree(mlir::Value stream, gsubop::EdgeRefType edgeRefType, tuples::ColumnRefAttr edgeRef) {
     auto truthMember = edgeRefType.getPropertyMembers().getMembers()[0];
     assert(mlir::isa<mlir::Float32Type>(memberManager.getType(truthMember)) && "edge ref must expose its payload as truth degree");
     assert(mlir::isa<mlir::Float32Type>(truthDegrAttr.getColumn().type) && "truth degree columns need type f32");
     return rewriter.create<subop::GatherOp>(loc, stream, edgeRef, createColumnDefMemberMappingAttr(ctxt, {{truthMember, truthDegrAttr}}));
 }
-GraphPatternHelper::AnchorT TripleEmitter::anchorAttr(mlir::Attribute term) {
+GraphPatternHelper::AnchorT TripleHelper::anchorAttr(mlir::Attribute term) {
     if (auto identTerm = mlir::dyn_cast<gpm::IdentifierTermAttr>(term))
         return identTerm;
     auto varTerm = mlir::dyn_cast<gpm::VariableTermAttr>(term);
@@ -337,7 +337,7 @@ GraphPatternHelper::AnchorT TripleEmitter::anchorAttr(mlir::Attribute term) {
         assert(false && "anchor lacks binding");
     return varTerm.getBindingReference();
 }
-mlir::Value TripleEmitter::filterVariantsEqual(mlir::Value stream, tuples::ColumnRefAttr left, tuples::ColumnRefAttr right) {
+mlir::Value TripleHelper::filterVariantsEqual(mlir::Value stream, tuples::ColumnRefAttr left, tuples::ColumnRefAttr right) {
     subop::MapCreationHelper helper(ctxt);
     auto [eqDef, eqRef] = createColumn(rewriter.getI1Type(), "map", "selfeq");
     helper.buildBlock(rewriter, [&](mlir::OpBuilder& b) {
@@ -352,7 +352,7 @@ mlir::Value TripleEmitter::filterVariantsEqual(mlir::Value stream, tuples::Colum
     mapOp.getFn().push_back(helper.getMapBlock());
     return rewriter.create<subop::FilterOp>(loc, mapOp.getResult(), subop::FilterSemantic::all_true, rewriter.getArrayAttr({eqRef}));
 }
-mlir::Value TripleEmitter::finish(mlir::Value stream, mlir::Attribute term, tuples::ColumnRefAttr rawRef) {
+mlir::Value TripleHelper::finish(mlir::Value stream, mlir::Attribute term, tuples::ColumnRefAttr rawRef) {
     const auto* column = &mlir::cast<VariableTermAttr>(term).getProducedBinding().getColumn();
     if (auto it = localTerms.find(column); it != localTerms.end()) {
         auto [tmpDef, tmpRef] = createColumn(variant::VariantType::get(ctxt), "nodes", "tmp");
@@ -365,7 +365,7 @@ mlir::Value TripleEmitter::finish(mlir::Value stream, mlir::Attribute term, tupl
     localTerms[column] = columnManager.createRef(column);
     return stream;
 }
-mlir::Value TripleEmitter::emitPredicate(mlir::Value stream, tuples::ColumnRefAttr edgeRef, std::optional<size_t> paramId) {
+mlir::Value TripleHelper::emitPredicate(mlir::Value stream, tuples::ColumnRefAttr edgeRef, std::optional<size_t> paramId) {
     if (auto constPred = mlir::dyn_cast<IdentifierTermAttr>(pTerm)) {
         return filterByIdentifier(stream, edgeRef, constPred, paramId);
     }
@@ -377,7 +377,7 @@ mlir::Value TripleEmitter::emitPredicate(mlir::Value stream, tuples::ColumnRefAt
         });
     return finish(stream, pTerm, rawRef);
 }
-mlir::Value TripleEmitter::emitTerm(mlir::Value stream, mlir::Attribute term, Member nodeMember, tuples::ColumnRefAttr edgeRef, std::optional<size_t> paramId) {
+mlir::Value TripleHelper::emitTerm(mlir::Value stream, mlir::Attribute term, Member nodeMember, tuples::ColumnRefAttr edgeRef, std::optional<size_t> paramId) {
     tuples::ColumnRefAttr rawRef;
     stream = emitEdgeToNode(stream, edgeRef, nodeMember, rawRef);
     if (auto constTerm = mlir::dyn_cast<IdentifierTermAttr>(term)) {
@@ -386,7 +386,7 @@ mlir::Value TripleEmitter::emitTerm(mlir::Value stream, mlir::Attribute term, Me
     return finish(stream, term, rawRef);
 }
 
-mlir::Value PathPatternEmitter::emitFrontier(Member& anchorKey, mlir::Value& anchors) {
+mlir::Value PathPatternHelper::emitFrontier(Member& anchorKey, mlir::Value& anchors) {
     auto i32Type = rewriter.getI32Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
     auto anchorsType = subop::MapType::get(ctxt, createStateMembersAttr(ctxt, {anchorKey}), createStateMembersAttr(ctxt, {}), false);
@@ -406,7 +406,7 @@ mlir::Value PathPatternEmitter::emitFrontier(Member& anchorKey, mlir::Value& anc
     rewriter.create<subop::MaterializeOp>(loc, scan, frontier, subop::ColumnRefMemberMappingAttr::get(ctxt, {{f0Start, idRef}, {f0Node, idRef}}));
     return frontier;
 }
-mlir::Value PathPatternEmitter::emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen) {
+mlir::Value PathPatternHelper::emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen) {
     auto i32Type = rewriter.getI32Type();
     auto i1Type = rewriter.getI1Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
@@ -425,7 +425,7 @@ mlir::Value PathPatternEmitter::emitVisited(const Member& anchorKey, mlir::Value
     }
     return visited;
 }
-mlir::Value PathPatternEmitter::emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen) {
+mlir::Value PathPatternHelper::emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen) {
     auto i32Type = rewriter.getI32Type();
     auto i1Type = rewriter.getI1Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
@@ -500,7 +500,7 @@ mlir::Value PathPatternEmitter::emitStep(mlir::Value frontier, mlir::Value visit
     }
     return visited;
 }
-mlir::Value PathPatternEmitter::finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node) {
+mlir::Value PathPatternHelper::finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node) {
     auto i32Type = rewriter.getI32Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
     const PathTerm& anchor = forward ? startNode : endNode;

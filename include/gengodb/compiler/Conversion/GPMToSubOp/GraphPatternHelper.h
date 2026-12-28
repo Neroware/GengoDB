@@ -1,5 +1,5 @@
-#ifndef GENGODB_COMPILER_CONVERSION_GPMTOSUBOP_TRIPLEEMITTER_H
-#define GENGODB_COMPILER_CONVERSION_GPMTOSUBOP_TRIPLEEMITTER_H
+#ifndef GENGODB_COMPILER_CONVERSION_GPMTOSUBOP_GRAPHPATTERNHELPER_H
+#define GENGODB_COMPILER_CONVERSION_GPMTOSUBOP_GRAPHPATTERNHELPER_H
 
 #include "gengodb/compiler/Conversion/GPMToSubOp/helpers.h"
 #include "gengodb/compiler/Dialect/GraphSubOp/GraphSubOps.h"
@@ -107,7 +107,7 @@ struct GraphPatternHelper {
 }; // GraphPatternHelper
 
 // Lowers a triple over a tuplestream that carries a graph's node/edge set columns (see NamedGraphMapper).
-class TripleEmitter : public GraphPatternHelper {
+class TripleHelper : public GraphPatternHelper {
     mlir::Attribute sTerm, pTerm, oTerm;
     tuples::ColumnDefAttr truthDegrAttr;
     llvm::DenseMap<const tuples::Column*, tuples::ColumnRefAttr> localTerms;
@@ -115,11 +115,11 @@ class TripleEmitter : public GraphPatternHelper {
 
     public:
     template<typename OpTy>
-    TripleEmitter(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& graphs, OpTy op)
+    TripleHelper(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& graphs, OpTy op)
         : GraphPatternHelper(rewriter, graphs, op.getOperation(), op.getGraphRef()),
         sTerm(op.getS()), pTerm(op.getP()), oTerm(op.getO()), truthDegrAttr(op.getTruthDegrAttr()),
         paramIds{op.getParamId(TripleSlot::subject), op.getParamId(TripleSlot::predicate), op.getParamId(TripleSlot::object)} {}
-    TripleEmitter(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& graphs, mlir::Operation* op, mlir::DictionaryAttr triple);
+    TripleHelper(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& graphs, mlir::Operation* op, mlir::DictionaryAttr triple);
     void bind(tuples::ColumnRefAttr anchorRef) {
         bind(&anchorRef.getColumn(), anchorRef);
     }
@@ -135,16 +135,16 @@ class TripleEmitter : public GraphPatternHelper {
     mlir::Value emitPredicate(mlir::Value stream, tuples::ColumnRefAttr edgeRef, std::optional<size_t> paramId = std::nullopt);
     mlir::Value emitTerm(mlir::Value stream, mlir::Attribute term, subop::Member nodeMember, tuples::ColumnRefAttr edgeRef, std::optional<size_t> paramId = std::nullopt);
     mlir::Value emitTruthDegree(mlir::Value stream, gsubop::EdgeRefType edgeRefType, tuples::ColumnRefAttr edgeRef);
-}; // TripleEmitter
+}; // TripleHelper
 
-class PathPatternEmitter : public GraphPatternHelper {
+class PathPatternHelper : public GraphPatternHelper {
     public:
     struct PathTerm {
         const tuples::Column* column = nullptr;
         IdentifierTermAttr ident;
         std::optional<size_t> paramId;
     };
-    PathPatternEmitter(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef,
+    PathPatternHelper(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef,
         bool forward, bool zeroLength, llvm::ArrayRef<mlir::Attribute> predicates)
             : GraphPatternHelper(rewriter, localGraphs, op, graphRef), inputGraph(getGraph()),
             forward(forward), zeroLength(zeroLength), predicates(predicates.begin(), predicates.end()) {}
@@ -160,8 +160,8 @@ class PathPatternEmitter : public GraphPatternHelper {
     bool forward, zeroLength;
     llvm::SmallVector<mlir::Attribute> predicates;
     llvm::SmallVector<std::pair<mlir::Value, tuples::ColumnRefAttr>> anchors;
-}; // PathPatternEmitter
+}; // PathPatternHelper
 
 } // namespace gengodb::compiler::dialect::gpm::lowering
 
-#endif // GENGODB_COMPILER_CONVERSION_GPMTOSUBOP_TRIPLEEMITTER_H
+#endif // GENGODB_COMPILER_CONVERSION_GPMTOSUBOP_GRAPHPATTERNHELPER_H

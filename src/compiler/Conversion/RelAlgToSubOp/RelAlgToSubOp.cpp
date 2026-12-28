@@ -1485,7 +1485,7 @@ static mlir::Value translateGINLJBindingCompatible(mlir::Value left, mlir::Value
       gpm::lowering::NamedGraphMapper fullGraphs;
       fullGraphs.insert({graphRefName, {mlir::cast<gsubop::GraphType>(graph.getType()), &fullNodeSetDef.getColumn(), &fullEdgeSetDef.getColumn(), graph}});
       mlir::Value fullScan = rewriter.create<gsubop::ScanGraphOp>(loc, graph, fullNodeSetDef, fullEdgeSetDef);
-      mlir::Value fullExpansion = gpm::lowering::TripleEmitter(rewriter, fullGraphs, op, triple).lower(fullScan);
+      mlir::Value fullExpansion = gpm::lowering::TripleHelper(rewriter, fullGraphs, op, triple).lower(fullScan);
       auto& helper = unboundHelper.emplace(tripleColumns, ctxt);
       unboundBuffer = rewriter.create<subop::GenericCreateOp>(loc, subop::BufferType::get(ctxt, helper.createStateMembersAttr()));
       rewriter.create<subop::MaterializeOp>(loc, fullExpansion, unboundBuffer, helper.createColumnstateMapping());
@@ -1513,7 +1513,7 @@ static mlir::Value translateGINLJBindingCompatible(mlir::Value left, mlir::Value
    // expand the bound anchor (the probe key is never filled in, as in translateHJBindingCompatible)
    gpm::lowering::NamedGraphMapper graphs;
    graphs.insert({graphRefName, {mlir::cast<gsubop::GraphType>(graph.getType()), &nodeSetDef.getColumn(), &edgeSetDef.getColumn(), graph}});
-   gpm::lowering::TripleEmitter emitter(rewriter, graphs, op, triple);
+   gpm::lowering::TripleHelper emitter(rewriter, graphs, op, triple);
    mlir::Value expanded = boundStream;
    tuples::ColumnRefAttr anchorValueRef = anchorRef;
    if (auto nullableType = mlir::dyn_cast<db::NullableType>(anchorRef.getColumn().type)) {
