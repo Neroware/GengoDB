@@ -1,0 +1,4 @@
+# reifications that reify each other's triples, without rdf:type rdf:Statement
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:judy

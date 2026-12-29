@@ -39,9 +39,77 @@ ex:frank ex:owns _:nothing .
 # --- a node that occurs only as an object has an empty description ---
 ex:dave ex:likes ex:pizza .
 
-# --- reified statement (rule 3 of the CBD, not included yet) ---
+# --- reified statement ---
 _:stmt rdf:type rdf:Statement .
 _:stmt rdf:subject ex:alice .
 _:stmt rdf:predicate ex:name .
 _:stmt rdf:object "Alice"^^xsd:string .
 _:stmt ex:statedBy ex:carol .
+
+# --- two reifications of one statement (an IRI and a blank node), one with a blank node of its own ---
+ex:grace ex:worksFor ex:acme .
+ex:claim1 rdf:type rdf:Statement .
+ex:claim1 rdf:subject ex:grace .
+ex:claim1 rdf:predicate ex:worksFor .
+ex:claim1 rdf:object ex:acme .
+ex:claim1 ex:source _:doc .
+_:doc ex:title "Contract"^^xsd:string .
+_:claim2 rdf:type rdf:Statement .
+_:claim2 rdf:subject ex:grace .
+_:claim2 rdf:predicate ex:worksFor .
+_:claim2 rdf:object ex:acme .
+_:claim2 ex:statedBy ex:dave .
+
+# --- a triple of a reification is reified itself ---
+ex:claim3 rdf:type rdf:Statement .
+ex:claim3 rdf:subject ex:claim1 .
+ex:claim3 rdf:predicate ex:source .
+ex:claim3 rdf:object _:doc .
+ex:claim3 ex:statedBy ex:carol .
+
+# --- reified triples of blank nodes, with a blank node as object ---
+ex:henry ex:address _:haddr .
+_:haddr ex:geo _:hgeo .
+_:hgeo ex:lat "48.4"^^xsd:double .
+_:claim4 rdf:type rdf:Statement .
+_:claim4 rdf:subject _:haddr .
+_:claim4 rdf:predicate ex:geo .
+_:claim4 rdf:object _:hgeo .
+_:claim5 rdf:type rdf:Statement .
+_:claim5 rdf:subject _:hgeo .
+_:claim5 rdf:predicate ex:lat .
+_:claim5 rdf:object "48.4"^^xsd:double .
+
+# --- reifications of triples that the graph lacks: other object, other predicate, and both parts from different triples ---
+ex:ivan ex:likes ex:tea .
+ex:ivan ex:hates ex:milk .
+ex:wrong1 rdf:type rdf:Statement .
+ex:wrong1 rdf:subject ex:ivan .
+ex:wrong1 rdf:predicate ex:likes .
+ex:wrong1 rdf:object ex:cocoa .
+ex:wrong2 rdf:type rdf:Statement .
+ex:wrong2 rdf:subject ex:ivan .
+ex:wrong2 rdf:predicate ex:prefers .
+ex:wrong2 rdf:object ex:tea .
+ex:wrong3 rdf:type rdf:Statement .
+ex:wrong3 rdf:subject ex:ivan .
+ex:wrong3 rdf:predicate ex:likes .
+ex:wrong3 rdf:object ex:milk .
+ex:incomplete rdf:type rdf:Statement .
+ex:incomplete rdf:subject ex:ivan .
+ex:incomplete rdf:predicate ex:likes .
+
+# --- cycle: two statements reify each other's triples; rdf:type is optional ---
+ex:judy ex:trusts ex:grace .
+ex:claim6 rdf:subject ex:judy .
+ex:claim6 rdf:predicate ex:trusts .
+ex:claim6 rdf:object ex:grace .
+ex:claim6 ex:confirmedBy ex:claim7 .
+ex:claim7 rdf:subject ex:claim6 .
+ex:claim7 rdf:predicate ex:confirmedBy .
+ex:claim7 rdf:object ex:claim7 .
+ex:claim7 ex:confirmedBy ex:claim6 .
+ex:claim8 rdf:subject ex:claim7 .
+ex:claim8 rdf:predicate ex:confirmedBy .
+ex:claim8 rdf:object ex:claim6 .
+ex:claim6 ex:confirmedBy ex:claim8 .

@@ -1,0 +1,4 @@
+# one statement with two reifications; a triple of the first one is reified itself
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:grace

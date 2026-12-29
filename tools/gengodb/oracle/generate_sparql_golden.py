@@ -24,9 +24,9 @@ against coffee.ttl for the GPM MLIR snippets), this runs the *actual*
 bsbm/12.sparql (CONSTRUCT) is skipped: run-sparql rejects it outright
 ("not yet supported"), so there's nothing to check yet.
 
-DESCRIBE queries are checked as a (subject, predicate, object) table. run-sparql returns
-rules 1 and 2 of the Concise Bounded Description (outgoing triples and blank node closure),
-so rdflib's `Graph.cbd` runs without rule 3 (reifications). Resources are described in the
+DESCRIBE queries are checked as a (subject, predicate, object) table: run-sparql returns the
+Concise Bounded Description including reifications, like rdflib's `Graph.cbd` (checked with
+rdflib 7.6; older versions may lack or simplify rule 3). Resources are described in the
 default graph, so the stores of queries with DESCRIBE also hold the default graph that
 initialize.sparql loads. rdflib 7.x crashes on `DESCRIBE *`, so such a query must name the
 variables to use instead in a `# oracle: describe-star ?a ?b ...` header line.
@@ -74,16 +74,6 @@ UNORDERED_CONCAT_RE = re.compile(r'^#\s*oracle:\s*unordered-concat\s+\?(\w+)\s+"
 # cyclic match); SPARQL evaluates an arbitrary-length path to distinct pairs. Only for queries whose
 # correct result has no duplicate rows.
 RDFLIB_DEDUPE_RE = re.compile(r"^#\s*oracle:\s*rdflib-dedupe\s*$", re.MULTILINE)
-
-
-full_cbd = rdflib.Graph.cbd
-
-
-def cbd_without_reifications(self, resource, *, target_graph=None, include_reifications=False):
-    return full_cbd(self, resource, target_graph=target_graph, include_reifications=False)
-
-
-rdflib.Graph.cbd = cbd_without_reifications
 
 
 def load_named(dataset, with_default):

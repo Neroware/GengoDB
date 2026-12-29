@@ -157,7 +157,7 @@ class PathClosureHelper : public GraphPatternHelper {
     protected:
     mlir::Value emitFrontier(Member& anchorKey, mlir::Value& anchors);
     mlir::Value emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen);
-    mlir::Value emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen, StepFn buildStep);
+    mlir::Value emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen, llvm::ArrayRef<StepFn> steps);
     mlir::Value finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node);
 
     NamedGraph inputGraph;
@@ -166,7 +166,7 @@ class PathClosureHelper : public GraphPatternHelper {
     llvm::SmallVector<std::pair<mlir::Value, tuples::ColumnRefAttr>> anchors;
 }; // PathClosureHelper
 
-// Concise Bounded Description without reification
+// Concise Bounded Description including reifications: https://www.w3.org/Submission/CBD/
 class ConciseBoundedDescription : public PathClosureHelper {
     public:
     ConciseBoundedDescription(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef)
@@ -179,6 +179,8 @@ class ConciseBoundedDescription : public PathClosureHelper {
     private:
     mlir::Value filterBound(mlir::Value stream, tuples::ColumnRefAttr& valueRef);
     mlir::Value filterBlankNodes(mlir::Value stream, tuples::ColumnRefAttr nodeRef);
+    mlir::Value stepToBlankNodes(mlir::Value stream, tuples::ColumnRefAttr nodeRef, tuples::ColumnRefAttr& reachedRef);
+    mlir::Value stepToReifications(mlir::Value stream, tuples::ColumnRefAttr nodeRef, tuples::ColumnRefAttr& reachedRef);
 }; // ConciseBoundedDescription
 
 } // namespace gengodb::compiler::dialect::gpm::lowering

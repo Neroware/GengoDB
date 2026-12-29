@@ -1,0 +1,4 @@
+# the statement itself: its description contains neither ex:grace nor its other reification
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:claim1

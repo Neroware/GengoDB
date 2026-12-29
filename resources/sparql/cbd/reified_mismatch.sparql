@@ -1,0 +1,4 @@
+# no reification: the graph lacks the triples that the rdf:Statement nodes name
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:ivan

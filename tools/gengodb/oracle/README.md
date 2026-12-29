@@ -36,21 +36,22 @@ concatenating very large groups.)
 ### DESCRIBE
 
 `run-sparql` answers `DESCRIBE` with the operator `gpm.relalg.cbd`, as a relation
-`(subject, predicate, object)`: **rules 1 and 2** of the
+`(subject, predicate, object)`: the
 [Concise Bounded Description](https://www.w3.org/Submission/CBD/), i.e. the outgoing triples of each
-described resource and, recursively, those of every blank node that is an object of such a triple.
-Reifications (rule 3) are not included yet. Resources are always looked up in the default graph (or
+described resource and, recursively, those of every blank node that is an object of such a triple and
+of every reification of such a triple. A reification of `s p o` is a node `x` with `x rdf:subject s`,
+`x rdf:predicate p` and `x rdf:object o`; `rdf:type rdf:Statement` is not required. Resources are always looked up in the default graph (or
 the `FROM` graph), also if a `GRAPH` block binds them.
 
-`generate_sparql_golden.py` therefore calls rdflib's `Graph.cbd` with `include_reifications=False`.
+`generate_sparql_golden.py` uses rdflib's `Graph.cbd`, which follows the same rules (checked with 7.6).
 rdflib 7.x crashes on `DESCRIBE *`; such a query names the variables the oracle should use instead:
 
 ```
 # oracle: describe-star ?p ?x
 ```
 
-Test queries live in `resources/sparql/cbd/` (blank node chains, cycles, shared blank nodes, solution
-modifiers, ...), `resources/sparql/bsbm/describe/` and `resources/sparql/coffee/describe/`. Keep results
+Test queries live in `resources/sparql/cbd/` (blank node chains, cycles, shared blank nodes, reifications,
+solution modifiers, ...), `resources/sparql/bsbm/describe/` and `resources/sparql/coffee/describe/`. Keep results
 below 200 rows: `run-sparql` prints only the first and last 100, so larger ones never match. Create the
 database once with `build/sparql resources/ttl/cbd/ < resources/ttl/cbd/initialize.sparql`.
 

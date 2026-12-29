@@ -1,0 +1,4 @@
+# reifications of several resources; ex:claim3 is reachable from two of them
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { { ?x ex:worksFor ?o } UNION { ?x ex:source ?o } }

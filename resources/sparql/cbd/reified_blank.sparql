@@ -1,0 +1,4 @@
+# the reified triples belong to blank nodes of the description
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:henry
