@@ -256,6 +256,9 @@ std::shared_ptr<ast::BoundQuery> SparqlAnalyzer::analyze(const ast::QueryNode& q
         case ast::QueryType::DESCRIBE:
             analyzeDescribe(static_cast<const ast::DescribeQuery&>(query), *result);
             break;
+        case ast::QueryType::ASK:
+            analyzeAsk(static_cast<const ast::AskQuery&>(query), *result);
+            break;
     }
     return result;
 }
@@ -287,6 +290,14 @@ void SparqlAnalyzer::analyzeDescribe(const ast::DescribeQuery& describe, ast::Bo
     bound.predicate = std::make_shared<VariableReference>(scope, "predicate", VariableKind::VALUE);
     bound.object = std::make_shared<VariableReference>(scope, "object", VariableKind::VALUE);
     result.describe = std::move(bound);
+}
+
+void SparqlAnalyzer::analyzeAsk(const ast::AskQuery& ask, ast::BoundQuery& result) {
+    if (graphs.empty()) registerGraph(defaultGraph);
+    result.graphs = graphs;
+    result.ask = true;
+    analyzeSolutionModifiers(ask, {"ASK", false, {}}, result);
+    result.orderBy.clear();
 }
 
 //===----------------------------------------------------------------------===//

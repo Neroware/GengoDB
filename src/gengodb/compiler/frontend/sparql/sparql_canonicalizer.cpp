@@ -118,6 +118,8 @@ void SparqlCanonicalizer::canonicalize(ast::QueryNode& query, const DatasetEnvir
             });
             break;
         }
+        case ast::QueryType::ASK:
+            break;
     }
     if (const auto& modifier = query.solutionModifier) {
         for (auto& condition : modifier->groupBy)
@@ -128,7 +130,7 @@ void SparqlCanonicalizer::canonicalize(ast::QueryNode& query, const DatasetEnvir
             canonicalizeExpression(*condition->expression);
     }
     if (query.where) query.where = canonicalizeGroup(*query.where, nullptr, true);
-    if (query.where && query.where->elements.empty()) query.where = nullptr;
+    if (query.where && query.where->elements.empty() && query.queryType != ast::QueryType::ASK) query.where = nullptr;
     if (!query.where && needsWhere) throw SparqlUnsupportedError("the WHERE clause contains no graph patterns", query.loc);
     assert((!query.where || isCanonical(*query.where)) && "canonicalization did not produce the normal form");
 }

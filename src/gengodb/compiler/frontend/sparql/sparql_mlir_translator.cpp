@@ -81,14 +81,16 @@ class SparqlMLIRTranslator {
 
             llvm::SmallVector<mlir::Attribute> outRefs;
             for (const auto& item : query.projection) outRefs.push_back(item.variable->createRef(builder, colMgr));
-            stream = applySolutionModifiers(query, stream, outRefs);
+            if (!query.ask) stream = applySolutionModifiers(query, stream, outRefs);
 
             llvm::SmallVector<mlir::Attribute> colNames;
             for (const auto& item : query.projection) colNames.push_back(builder.getStringAttr(item.name));
             if (query.describe) stream = translateDescribe(*query.describe, stream, loc, outRefs, colNames);
+            if (query.ask) stream = translateAsk(query, stream, loc, outRefs, colNames);
 
+            mlir::Type resultType = query.ask ? static_cast<mlir::Type>(builder.getI1Type()) : db::StringType::get(ctxt);
             llvm::SmallVector<subop::Member> members;
-            for (size_t i = 0; i < colNames.size(); i++) members.push_back(memMgr.createMember("col" + std::to_string(i + 1), db::StringType::get(ctxt)));
+            for (size_t i = 0; i < colNames.size(); i++) members.push_back(memMgr.createMember("col" + std::to_string(i + 1), resultType));
             tableType = subop::LocalTableType::get(ctxt, subop::StateMembersAttr::get(ctxt, members), builder.getArrayAttr(colNames));
             mlir::Value table = builder.create<relalg::MaterializeOp>(loc, tableType, stream, builder.getArrayAttr(outRefs), builder.getArrayAttr(colNames));
             builder.create<relalg::QueryReturnOp>(loc, mlir::ValueRange{table});
@@ -122,6 +124,49 @@ class SparqlMLIRTranslator {
             colNames.push_back(builder.getStringAttr(column->name));
         }
         return stream;
+    }
+
+    //===------------------------------------------------------------------===//
+    // ASK
+    //===------------------------------------------------------------------===//
+
+    mlir::Value translateAsk(const ast::BoundQuery& query, mlir::Value stream, mlir::Location loc, llvm::SmallVectorImpl<mlir::Attribute>& outRefs, llvm::SmallVectorImpl<mlir::Attribute>& colNames) {
+        auto scope = colMgr.getUniqueScope("ask");
+        auto countDef = colMgr.createDef(scope, "count");
+        countDef.getColumn().type = builder.getI64Type();
+        auto resultDef = colMgr.createDef(scope, "boolean");
+        resultDef.getColumn().type = builder.getI1Type();
+
+        auto aggregationOp = builder.create<relalg::AggregationOp>(loc, streamType(), stream, builder.getArrayAttr({}), builder.getArrayAttr({countDef}));
+        auto mapOp = builder.create<relalg::MapOp>(loc, streamType(), aggregationOp.getResult(), builder.getArrayAttr({resultDef}));
+        mlir::OpBuilder::InsertionGuard guard(builder);
+        {
+            auto* block = new mlir::Block;
+            aggregationOp.getAggrFunc().push_back(block);
+            mlir::Value relation = block->addArgument(streamType(), loc);
+            block->addArgument(tuples::TupleType::get(ctxt), loc);
+            builder.setInsertionPointToStart(block);
+            mlir::Value count = builder.create<relalg::CountRowsOp>(loc, builder.getI64Type(), relation);
+            builder.create<tuples::ReturnOp>(loc, count);
+        }
+        {
+            auto* block = new mlir::Block;
+            mapOp.getPredicate().push_back(block);
+            mlir::Value tuple = block->addArgument(tuples::TupleType::get(ctxt), loc);
+            builder.setInsertionPointToStart(block);
+            mlir::Value result;
+            if (query.limit && *query.limit == 0) {
+                result = builder.create<mlir::arith::ConstantIntOp>(loc, 0, 1);
+            } else {
+                mlir::Value count = builder.create<tuples::GetColumnOp>(loc, builder.getI64Type(), colMgr.createRef(countDef.getColumnPtr().get()), tuple);
+                mlir::Value offset = builder.create<mlir::arith::ConstantIntOp>(loc, static_cast<int64_t>(query.offset.value_or(0)), 64);
+                result = builder.create<mlir::arith::CmpIOp>(loc, mlir::arith::CmpIPredicate::ugt, count, offset);
+            }
+            builder.create<tuples::ReturnOp>(loc, result);
+        }
+        outRefs.assign({colMgr.createRef(resultDef.getColumnPtr().get())});
+        colNames.assign({builder.getStringAttr("boolean")});
+        return mapOp.getResult();
     }
 
     //===------------------------------------------------------------------===//

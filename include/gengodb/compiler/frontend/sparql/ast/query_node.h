@@ -54,6 +54,7 @@ class ProjectionItem : public AstNode {
 enum class QueryType : uint8_t {
    SELECT,
    DESCRIBE,
+   ASK,
 };
 
 class QueryNode : public AstNode {
@@ -90,6 +91,12 @@ class DescribeQuery : public QueryNode {
 
    bool describeAll = false;
    std::vector<std::shared_ptr<Term>> targets;
+};
+
+class AskQuery : public QueryNode {
+   public:
+   static constexpr QueryType cType = QueryType::ASK;
+   AskQuery() : QueryNode(cType) {}
 };
 
 } // namespace gengodb::sparql::ast

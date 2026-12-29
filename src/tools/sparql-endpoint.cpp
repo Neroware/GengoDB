@@ -3,7 +3,7 @@
 // Exposes exactly two routes at the server root, mirroring the `sparql` REPL's
 // engine (see gengodb::engine::handleStatement) over HTTP:
 //   POST /sparql-update  - LOAD / settings-directive statements (see below)
-//   GET|POST /sparql     - SPARQL SELECT queries
+//   GET|POST /sparql     - SPARQL SELECT, DESCRIBE and ASK queries
 //
 // The SPARQL JSON/XML writers parse GengoDB output, which is a string column
 // table, back apart to set "type": "uri"/"bnode"/"literal" plus, for literals,
@@ -112,6 +112,7 @@ struct TableRows {
 std::optional<std::string> arrowStringAt(const std::shared_ptr<arrow::Array>& chunk, int64_t idx) {
    if (chunk->IsNull(idx)) return std::nullopt;
    if (auto* strArr = dynamic_cast<arrow::StringArray*>(chunk.get())) return std::string(strArr->GetView(idx));
+   if (auto* boolArr = dynamic_cast<arrow::BooleanArray*>(chunk.get())) return std::string(boolArr->Value(idx) ? "true" : "false");
    if (auto* largeArr = dynamic_cast<arrow::LargeStringArray*>(chunk.get())) return std::string(largeArr->GetView(idx));
    return std::nullopt;
 }
@@ -350,8 +351,30 @@ std::string toSparqlXml(const TableRows& t) {
    return os.str();
 }
 
+bool isAskResult(const std::shared_ptr<arrow::Table>& table) {
+   return table && table->num_columns() == 1 && table->num_rows() == 1 && table->schema()->field(0)->type()->id() == arrow::Type::BOOL;
+}
+
+std::string toAskJson(const std::string& value) {
+   return "{\"head\":{},\"boolean\":" + value + "}";
+}
+
+std::string toAskXml(const std::string& value) {
+   std::ostringstream os;
+   os << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
+   os << "<sparql xmlns=\"http://www.w3.org/2005/sparql-results#\">\n";
+   os << "  <head/>\n";
+   os << "  <boolean>" << value << "</boolean>\n";
+   os << "</sparql>\n";
+   return os.str();
+}
+
 std::string serialize(ResultFormat fmt, const std::shared_ptr<arrow::Table>& table) {
    TableRows rows = extractRows(table);
+   if (isAskResult(table)) {
+      if (fmt == ResultFormat::SparqlJson) return toAskJson(rows.rows[0][0].value());
+      if (fmt == ResultFormat::SparqlXml) return toAskXml(rows.rows[0][0].value());
+   }
    switch (fmt) {
       case ResultFormat::Csv: return toCsv(rows);
       case ResultFormat::Tsv: return toTsv(rows);

@@ -202,6 +202,7 @@ std::string dumpQuery(const QueryNode& query) {
          result += describe.describeAll ? " *" : " (" + dumpList(describe.targets).substr(1) + ")";
          break;
       }
+      case QueryType::ASK: result = "(ask"; break;
    }
    if (query.prologue) result += " " + dump(*query.prologue);
    result += dumpList(query.datasetClauses);

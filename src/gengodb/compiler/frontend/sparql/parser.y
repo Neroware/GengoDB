@@ -133,7 +133,7 @@
 %token AND_AND         "&&"
 %token OR_OR           "||"
 
-%token <std::string> A SELECT WHERE PREFIX BASE DISTINCT REDUCED AS FROM NAMED DESCRIBE
+%token <std::string> A SELECT WHERE PREFIX BASE DISTINCT REDUCED AS FROM NAMED DESCRIBE ASK
 %token <std::string> OPTIONAL UNION GRAPH FILTER BIND
 %token <std::string> TRUTH OF HEDGED VERY EXTREMELY MORE_OR_LESS NOT FUZZY_TNORM
 %token <std::string> GROUP BY HAVING ORDER ASC DESC LIMIT OFFSET
@@ -149,6 +149,7 @@
 %type <std::vector<std::shared_ptr<ast::ProjectionItem>>> projection_item_list
 %type <std::shared_ptr<ast::ProjectionItem>> projection_item
 %type <std::shared_ptr<ast::DescribeQuery>> describe_query describe_clause
+%type <std::shared_ptr<ast::AskQuery>> ask_query
 %type <std::vector<std::shared_ptr<ast::Term>>> var_or_iri_list
 %type <std::vector<std::shared_ptr<ast::DatasetClause>>> dataset_clause_list
 %type <std::shared_ptr<ast::DatasetClause>> dataset_clause
@@ -208,6 +209,12 @@ query:
         $$->loc = @$;
     }
     | prologue describe_query
+    {
+        $$ = std::move($2);
+        $$->prologue = std::move($1);
+        $$->loc = @$;
+    }
+    | prologue ask_query
     {
         $$ = std::move($2);
         $$->prologue = std::move($1);
@@ -351,6 +358,17 @@ var_or_iri_list:
     {
         $$ = std::move($1);
         $$.push_back(std::move($2));
+    }
+    ;
+
+// [12] AskQuery ::= 'ASK' DatasetClause* WhereClause SolutionModifier
+ask_query:
+    ASK dataset_clause_list where_clause solution_modifier
+    {
+        $$ = mkNode<ast::AskQuery>(@$);
+        $$->datasetClauses = std::move($2);
+        $$->where = std::move($3);
+        $$->solutionModifier = std::move($4);
     }
     ;
 

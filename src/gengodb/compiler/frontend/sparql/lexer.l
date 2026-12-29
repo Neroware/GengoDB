@@ -296,6 +296,7 @@ AS                      { MAKE_KEYWORD(AS); }
 FROM                    { MAKE_KEYWORD(FROM); }
 NAMED                   { MAKE_KEYWORD(NAMED); }
 DESCRIBE                { MAKE_KEYWORD(DESCRIBE); }
+ASK                     { MAKE_KEYWORD(ASK); }
 OPTIONAL                { MAKE_KEYWORD(OPTIONAL); }
 UNION                   { MAKE_KEYWORD(UNION); }
 GRAPH                   { MAKE_KEYWORD(GRAPH); }

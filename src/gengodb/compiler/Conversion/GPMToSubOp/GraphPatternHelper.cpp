@@ -682,6 +682,8 @@ mlir::Value ConciseBoundedDescription::stepToReifications(mlir::Value stream, tu
     gsubop::EdgeRefType edgeRefType;
     gsubop::NodeRefType predicateType;
     tuples::ColumnRefAttr edgeRef, objectRef, objectId, predicateRef, predicateId;
+    // TODO since we continue to use 'stream' after expanding over all edges, we get quadratic runtimes.
+    // Using a hash map would make reification triple scanning linear.
     stream = expand(stream, nodeRef, EdgeDirection::Outgoing, edgeRefType, edgeRef);
     auto objectMember = edgeRefType.getToMembers().getMembers()[0];
     stream = emitEdgeToNode(stream, edgeRef, objectMember, objectRef);

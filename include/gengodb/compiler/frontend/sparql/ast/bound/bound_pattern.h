@@ -205,6 +205,7 @@ class BoundQuery {
     std::vector<BoundComputation> selectExpressions;
     std::vector<BoundProjection> projection;
     std::optional<BoundDescribe> describe;
+    bool ask = false;
     bool distinct = false;
     std::vector<BoundOrderKey> orderBy;
     std::optional<uint64_t> limit;
