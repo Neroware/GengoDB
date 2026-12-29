@@ -75,7 +75,7 @@ class SparqlMLIRTranslator {
                 mlir::Value stream = builder.create<gpm::NamedGraphOp>(loc, def);
                 if (!rootInput) rootInput = stream;
             }
-            mlir::Value stream = translateGroup(*query.where, rootInput);
+            mlir::Value stream = query.where ? translateGroup(*query.where, rootInput) : rootInput;
             if (query.aggregation) stream = translateAggregation(*query.aggregation, stream);
             for (const auto& computation : query.selectExpressions) stream = computeColumns({computation}, stream, locOf(computation.value.expression->loc));
 
@@ -83,12 +83,12 @@ class SparqlMLIRTranslator {
             for (const auto& item : query.projection) outRefs.push_back(item.variable->createRef(builder, colMgr));
             stream = applySolutionModifiers(query, stream, outRefs);
 
-            llvm::SmallVector<subop::Member> members;
             llvm::SmallVector<mlir::Attribute> colNames;
-            for (size_t i = 0; i < query.projection.size(); i++) {
-                members.push_back(memMgr.createMember("col" + std::to_string(i + 1), db::StringType::get(ctxt)));
-                colNames.push_back(builder.getStringAttr(query.projection[i].name));
-            }
+            for (const auto& item : query.projection) colNames.push_back(builder.getStringAttr(item.name));
+            if (query.describe) stream = translateDescribe(*query.describe, stream, loc, outRefs, colNames);
+
+            llvm::SmallVector<subop::Member> members;
+            for (size_t i = 0; i < colNames.size(); i++) members.push_back(memMgr.createMember("col" + std::to_string(i + 1), db::StringType::get(ctxt)));
             tableType = subop::LocalTableType::get(ctxt, subop::StateMembersAttr::get(ctxt, members), builder.getArrayAttr(colNames));
             mlir::Value table = builder.create<relalg::MaterializeOp>(loc, tableType, stream, builder.getArrayAttr(outRefs), builder.getArrayAttr(colNames));
             builder.create<relalg::QueryReturnOp>(loc, mlir::ValueRange{table});
@@ -103,6 +103,26 @@ class SparqlMLIRTranslator {
         return mlir::FileLineColLoc::get(ctxt, "sparql", loc.begin.line, loc.begin.column);
     }
     mlir::Type streamType() { return tuples::TupleStreamType::get(ctxt); }
+
+    //===------------------------------------------------------------------===//
+    // DESCRIBE
+    //===------------------------------------------------------------------===//
+
+    mlir::Value translateDescribe(const ast::BoundDescribe& describe, mlir::Value stream, mlir::Location loc, llvm::SmallVectorImpl<mlir::Attribute>& outRefs, llvm::SmallVectorImpl<mlir::Attribute>& colNames) {
+        llvm::SmallVector<mlir::Attribute> resources;
+        for (const auto& iri : describe.iris) resources.push_back(gpm::IdentifierTermAttr::get(ctxt, builder.getStringAttr(iri)));
+        for (auto ref : outRefs) resources.push_back(gpm::VariableTermAttr::get(ctxt, ref));
+        if (!outRefs.empty()) stream = builder.create<relalg::ProjectionOp>(loc, relalg::SetSemantic::all, stream, builder.getArrayAttr(outRefs));
+        stream = builder.create<gpm::CbdOp>(loc, streamType(), stream, graphRef(*describe.graph), builder.getArrayAttr(resources),
+            describe.subject->createDef(builder, colMgr), describe.predicate->createDef(builder, colMgr), describe.object->createDef(builder, colMgr));
+        outRefs.clear();
+        colNames.clear();
+        for (const auto& column : {describe.subject, describe.predicate, describe.object}) {
+            outRefs.push_back(column->createRef(builder, colMgr));
+            colNames.push_back(builder.getStringAttr(column->name));
+        }
+        return stream;
+    }
 
     //===------------------------------------------------------------------===//
     // Solution modifiers

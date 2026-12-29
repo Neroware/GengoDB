@@ -25,6 +25,7 @@ add_mlir_dialect_library(MLIRDB
         float-rt-defs
         decimal-rt-defs
         timing-rt-defs
+        resource-rt-defs
         MLIRDBOpsIncGen
         MLIRDBEliminateNullsIncGen
         LINK_LIBS PUBLIC

@@ -60,7 +60,7 @@ class SparqlCanonicalizer {
    void splitConjunction(const std::shared_ptr<ast::Expression>& expression, const location& loc, std::vector<std::shared_ptr<ast::GraphPattern>>& filters);
    std::shared_ptr<ast::Hedge> canonicalizeHedge(const std::shared_ptr<ast::Hedge>& hedge);
    std::shared_ptr<ast::Iri> resolve(const ast::Term& term);
-   void checkSupported(const ast::QueryNode& query);
+   void canonicalizeTargets(ast::DescribeQuery& describe);
 
    std::unique_ptr<TermResolver> terms;
    std::unordered_map<const ast::Term*, std::shared_ptr<ast::Term>> anonymousBlankNodes;

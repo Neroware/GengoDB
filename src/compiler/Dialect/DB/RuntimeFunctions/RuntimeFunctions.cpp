@@ -8,6 +8,7 @@
 #include "lingodb/compiler/runtime/IntegerRuntime.h"
 #include "lingodb/compiler/runtime/StringRuntime.h"
 #include "lingodb/compiler/runtime/Timing.h"
+#include "lingodb/gengodb/runtime/Resource.h"
 #include "lingodb/runtime/DateRuntime.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -307,6 +308,7 @@ std::shared_ptr<db::RuntimeFunctionRegistry> db::RuntimeFunctionRegistry::getBui
    builtinRegistry->add("RoundInt32").implementedAs(IntegerRuntime::round32).matchesTypes({RuntimeFunction::intLike, RuntimeFunction::intLike}, RuntimeFunction::matchesArgument());
    builtinRegistry->add("RoundInt16").implementedAs(IntegerRuntime::round16).matchesTypes({RuntimeFunction::intLike, RuntimeFunction::intLike}, RuntimeFunction::matchesArgument());
    builtinRegistry->add("RoundInt8").implementedAs(IntegerRuntime::round8).matchesTypes({RuntimeFunction::intLike, RuntimeFunction::intLike}, RuntimeFunction::matchesArgument());
+   builtinRegistry->add("RdfNodeType").implementedAs(Resource::nodeType).matchesTypes({RuntimeFunction::anyType}, [](mlir::Type t, mlir::TypeRange) { return t.isInteger(32); });
    builtinRegistry->add("RandomInRange").implementedAs(IntegerRuntime::randomInRange).matchesTypes({RuntimeFunction::intLike, RuntimeFunction::intLike}, RuntimeFunction::matchesArgument());
 
    /*

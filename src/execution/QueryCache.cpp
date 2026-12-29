@@ -137,6 +137,15 @@ std::vector<uint8_t> lingodb::execution::buildQueryParamBuffer(mlir::ModuleOp ma
          }
          return;
       }
+      if (auto cbd = mlir::dyn_cast<gpm::CbdOp>(op.getOperation())) {
+         auto refType = mlir::cast<gpm::GraphReferenceType>(cbd.getGraphRef().getColumn().type);
+         for (auto [i, resource] : llvm::enumerate(cbd.getResources())) {
+            auto id = cbd.getParamId(i);
+            if (!id) continue;
+            writeI32(buffer, *id, namedGraphManager.resolve(refType.getName().str(), mlir::cast<gpm::IdentifierTermAttr>(resource).identifier()));
+         }
+         return;
+      }
       auto literals = op.getParamLiterals();
       assert(literals.size() == paramsAttr.size() && "buildQueryParamBuffer: predicate region shape changed unexpectedly since marking");
       for (auto [i, entry] : llvm::enumerate(paramsAttr)) {

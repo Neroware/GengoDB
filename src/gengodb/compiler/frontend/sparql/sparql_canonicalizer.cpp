@@ -92,7 +92,6 @@ bool usesAny(const ast::TriplePattern& triple, const std::set<std::string>& vari
 //===----------------------------------------------------------------------===//
 
 void SparqlCanonicalizer::canonicalize(ast::QueryNode& query, const DatasetEnvironment& environment) {
-    checkSupported(query);
     terms = std::make_unique<TermResolver>(query.prologue.get());
     anonymousBlankNodes.clear();
     truthDepth = 0;
@@ -104,9 +103,20 @@ void SparqlCanonicalizer::canonicalize(ast::QueryNode& query, const DatasetEnvir
         if (clause->named) namedGraphs->insert(iri->iri);
         clause->iri = std::move(iri);
     }
-    if (query.queryType == ast::QueryType::SELECT) {
-        for (auto& item : static_cast<ast::SelectQuery&>(query).projection) {
-            if (item->expression) canonicalizeExpression(*item->expression);
+    bool needsWhere = true;
+    switch (query.queryType) {
+        case ast::QueryType::SELECT:
+            for (auto& item : static_cast<ast::SelectQuery&>(query).projection) {
+                if (item->expression) canonicalizeExpression(*item->expression);
+            }
+            break;
+        case ast::QueryType::DESCRIBE: {
+            auto& describe = static_cast<ast::DescribeQuery&>(query);
+            canonicalizeTargets(describe);
+            needsWhere = describe.describeAll || std::any_of(describe.targets.begin(), describe.targets.end(), [](const auto& target) {
+                return target->termType == ast::TermType::VARIABLE;
+            });
+            break;
         }
     }
     if (const auto& modifier = query.solutionModifier) {
@@ -118,16 +128,20 @@ void SparqlCanonicalizer::canonicalize(ast::QueryNode& query, const DatasetEnvir
             canonicalizeExpression(*condition->expression);
     }
     if (query.where) query.where = canonicalizeGroup(*query.where, nullptr, true);
-    if (!query.where || query.where->elements.empty()) throw SparqlUnsupportedError("the WHERE clause contains no graph patterns", query.loc);
-    assert(isCanonical(*query.where) && "canonicalization did not produce the normal form");
+    if (query.where && query.where->elements.empty()) query.where = nullptr;
+    if (!query.where && needsWhere) throw SparqlUnsupportedError("the WHERE clause contains no graph patterns", query.loc);
+    assert((!query.where || isCanonical(*query.where)) && "canonicalization did not produce the normal form");
 }
 
-void SparqlCanonicalizer::checkSupported(const ast::QueryNode& query) {
-    if (query.queryType != ast::QueryType::SELECT) {
-        const auto& describe = static_cast<const ast::DescribeQuery&>(query);
-        const auto& at = describe.targets.empty() ? query.loc : describe.targets.front()->loc;
-        throw SparqlUnsupportedError("DESCRIBE queries are not supported", at);
+void SparqlCanonicalizer::canonicalizeTargets(ast::DescribeQuery& describe) {
+    std::set<std::pair<ast::TermType, std::string>> seen;
+    std::vector<std::shared_ptr<ast::Term>> targets;
+    for (const auto& target : describe.targets) {
+        auto term = canonicalizeTerm(target);
+        const auto& name = term->termType == ast::TermType::VARIABLE ? static_cast<const ast::Variable&>(*term).name : static_cast<const ast::Iri&>(*term).iri;
+        if (seen.insert({term->termType, name}).second) targets.push_back(std::move(term));
     }
+    describe.targets = std::move(targets);
 }
 
 //===----------------------------------------------------------------------===//

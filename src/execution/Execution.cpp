@@ -431,6 +431,10 @@ class DefaultQueryExecuter : public QueryExecuter {
             auto refType = mlir::cast<gpm::GraphReferenceType>(namedGraphOp.getDef().getColumn().type);
             ensureNamedGraphLoaded(moduleOp->getContext(), catalog, refType.getName());
          });
+         moduleOp.walk([&](gpm::CbdOp cbdOp) {
+            auto refType = mlir::cast<gpm::GraphReferenceType>(cbdOp.getGraphRef().getColumn().type);
+            ensureNamedGraphLoaded(moduleOp->getContext(), catalog, refType.getName());
+         });
          cacheKey = execution::computeQueryCacheKey(moduleOp);
          queryParamBuffer = execution::buildQueryParamBuffer(moduleOp, *executionContext);
          runtime::ExecutionContext::setQueryParamBuffer(queryParamBuffer.data());

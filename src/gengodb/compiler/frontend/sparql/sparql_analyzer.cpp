@@ -223,8 +223,6 @@ SparqlAnalyzer::SparqlAnalyzer(DatasetEnvironment environment) : environment(std
 //===----------------------------------------------------------------------===//
 
 std::shared_ptr<ast::BoundQuery> SparqlAnalyzer::analyze(const ast::QueryNode& query) {
-    assert(query.queryType == ast::QueryType::SELECT && query.where && "analyze expects a canonical SELECT query");
-    const auto& select = static_cast<const ast::SelectQuery&>(query);
     const auto& loaded = environment.loadedGraphs;
     defaultGraph = lingodb::runtime::kEmptyRdfGraph;
     if (query.datasetClauses.empty() && (!loaded || loaded->contains(environment.defaultGraph))) defaultGraph = environment.defaultGraph;
@@ -244,26 +242,65 @@ std::shared_ptr<ast::BoundQuery> SparqlAnalyzer::analyze(const ast::QueryNode& q
     auto result = std::make_shared<ast::BoundQuery>();
     result->loc = query.loc;
     variableScope = context.getUniqueScope("vars");
-    result->where = analyzeGroup(*query.where, ast::GroupKind::BASIC, query.where->loc, {});
-    if (graphs.empty()) registerGraph(defaultGraph);
-    result->graphs = graphs;
-    result->distinct = select.modifier == ast::SelectModifier::DISTINCT;
-    analyzeSolutionModifiers(select, *result);
+    if (query.where) result->where = analyzeGroup(*query.where, ast::GroupKind::BASIC, query.where->loc, {});
+    switch (query.queryType) {
+        case ast::QueryType::SELECT: {
+            const auto& select = static_cast<const ast::SelectQuery&>(query);
+            assert(select.where && "analyze expects a canonical query");
+            if (graphs.empty()) registerGraph(defaultGraph);
+            result->graphs = graphs;
+            result->distinct = select.modifier == ast::SelectModifier::DISTINCT;
+            analyzeSolutionModifiers(select, {"SELECT", select.selectAll, select.projection}, *result);
+            break;
+        }
+        case ast::QueryType::DESCRIBE:
+            analyzeDescribe(static_cast<const ast::DescribeQuery&>(query), *result);
+            break;
+    }
     return result;
+}
+
+void SparqlAnalyzer::analyzeDescribe(const ast::DescribeQuery& describe, ast::BoundQuery& result) {
+    ast::BoundDescribe bound;
+    SolutionModifier modifier{"DESCRIBE", describe.describeAll, {}};
+    for (const auto& target : describe.targets) {
+        if (target->termType == ast::TermType::VARIABLE) {
+            auto item = std::make_shared<ast::ProjectionItem>(std::static_pointer_cast<ast::Variable>(target), nullptr);
+            item->loc = target->loc;
+            modifier.projection.push_back(std::move(item));
+        } else {
+            bound.iris.push_back(static_cast<const ast::Iri&>(*target).iri);
+        }
+    }
+    if (describe.where) analyzeSolutionModifiers(describe, modifier, result);
+    if (result.projection.empty() && bound.iris.empty()) throw SparqlSemanticError("DESCRIBE * requires a variable in the WHERE clause", describe.loc);
+
+    bound.graph = registerGraph(defaultGraph);
+    if (result.projection.empty()) {
+        result.where = nullptr;
+        result.graphs = {bound.graph};
+    } else {
+        result.graphs = graphs;
+    }
+    auto scope = context.getUniqueScope("cbd");
+    bound.subject = std::make_shared<VariableReference>(scope, "subject", VariableKind::VALUE);
+    bound.predicate = std::make_shared<VariableReference>(scope, "predicate", VariableKind::VALUE);
+    bound.object = std::make_shared<VariableReference>(scope, "object", VariableKind::VALUE);
+    result.describe = std::move(bound);
 }
 
 //===----------------------------------------------------------------------===//
 // Aggregation, SELECT expressions and solution modifiers
 //===----------------------------------------------------------------------===//
 
-void SparqlAnalyzer::analyzeSolutionModifiers(const ast::SelectQuery& select, ast::BoundQuery& result) {
+void SparqlAnalyzer::analyzeSolutionModifiers(const ast::QueryNode& query, const SolutionModifier& solModifier, ast::BoundQuery& result) {
     static const ast::SolutionModifier noModifier;
-    const auto& modifier = select.solutionModifier ? *select.solutionModifier : noModifier;
+    const auto& modifier = query.solutionModifier ? *query.solutionModifier : noModifier;
     result.limit = modifier.limit;
     result.offset = modifier.offset;
 
     bool aggregates = !modifier.groupBy.empty() || !modifier.having.empty();
-    for (const auto& item : select.projection) aggregates |= item->expression && containsAggregate(*item->expression);
+    for (const auto& item : solModifier.projection) aggregates |= item->expression && containsAggregate(*item->expression);
     for (const auto& condition : modifier.orderBy) aggregates |= containsAggregate(*condition->expression);
     auto notGrouped = [](const std::string& name, const std::string& where, const location& loc) {
         return SparqlSemanticError("variable ?" + name + " " + where + " is neither grouped (GROUP BY) nor aggregated", loc);
@@ -271,8 +308,8 @@ void SparqlAnalyzer::analyzeSolutionModifiers(const ast::SelectQuery& select, as
 
     VariableMapping visible;
     if (aggregates) {
-        if (select.selectAll) throw SparqlSemanticError("SELECT * is not allowed together with GROUP BY, HAVING or aggregates", select.loc);
-        result.aggregation = analyzeGrouping(modifier, select.loc, visible);
+        if (solModifier.projectAll) throw SparqlSemanticError(solModifier.name + " * is not allowed together with GROUP BY, HAVING or aggregates", query.loc);
+        result.aggregation = analyzeGrouping(modifier, query.loc, visible);
         for (const auto& condition : modifier.having) {
             result.aggregation->having.push_back(bindExpression(condition, visible, result.aggregation.get()));
         }
@@ -282,7 +319,7 @@ void SparqlAnalyzer::analyzeSolutionModifiers(const ast::SelectQuery& select, as
 
     std::set<std::string> projected;
     std::string selectScope;
-    for (const auto& item : select.projection) {
+    for (const auto& item : solModifier.projection) {
         const auto& name = item->variable->name;
         if (item->expression) {
             if (projected.count(name)) throw SparqlSemanticError("SELECT alias ?" + name + " is already projected", item->variable->loc);
@@ -303,15 +340,15 @@ void SparqlAnalyzer::analyzeSolutionModifiers(const ast::SelectQuery& select, as
         projected.insert(name);
     }
 
-    if (select.selectAll) {
+    if (solModifier.projectAll) {
         for (const auto& variable : context.definedVariables()) result.projection.push_back({variable->name, variable});
     }
-    for (const auto& item : select.projection) {
+    for (const auto& item : solModifier.projection) {
         const auto& name = item->variable->name;
         auto it = visible.find(name);
         if (it == visible.end()) {
             if (aggregates) throw notGrouped(name, "is projected but", item->loc);
-            throw SparqlSemanticError("selected variable ?" + name + " is not bound in the WHERE clause", item->loc);
+            throw SparqlSemanticError((solModifier.name == "DESCRIBE" ? "described" : "selected") + std::string(" variable ?") + name + " is not bound in the WHERE clause", item->loc);
         }
         result.projection.push_back({name, it->second});
     }

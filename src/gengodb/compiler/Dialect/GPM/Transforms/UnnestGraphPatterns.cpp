@@ -47,6 +47,9 @@ bool isBindingPlaceholder(mlir::Type type) {
 bool isPatternOp(mlir::Operation* op) {
    return op && (mlir::isa<gpm::GraphPatternOp>(op) || mlir::isa<gpm::BagOp, gpm::FilterOp, gpm::ExtendOp>(op));
 }
+bool isPatternConsumer(mlir::Operation* op) {
+   return !mlir::isa<gpm::GPMDialect>(op->getDialect()) || mlir::isa<gpm::CbdOp>(op);
+}
 mlir::Type getBindingType(mlir::MLIRContext* ctxt, bool nullable) {
    mlir::Type variantType = variant::VariantType::get(ctxt);
    return nullable ? static_cast<mlir::Type>(db::NullableType::get(ctxt, variantType)) : variantType;
@@ -262,7 +265,7 @@ mlir::FailureOr<Relation> insertMap(mlir::OpBuilder& builder, Relation input, co
 llvm::SmallVector<mlir::Value> findRoots(mlir::ModuleOp module) {
    llvm::SetVector<mlir::Value> roots;
    module->walk([&](mlir::Operation* op) {
-      if (mlir::isa<gpm::GPMDialect>(op->getDialect()) || op->getParentOfType<gpm::GraphPatternOp>()) return;
+      if (!isPatternConsumer(op) || op->getParentOfType<gpm::GraphPatternOp>()) return;
       for (mlir::Value operand : op->getOperands()) {
          if (isPatternOp(operand.getDefiningOp())) roots.insert(operand);
       }
@@ -551,7 +554,7 @@ namespace {
 
 mlir::LogicalResult unnest(mlir::Value root) {
    mlir::Operation* rootOp = root.getDefiningOp();
-   if (llvm::any_of(root.getUsers(), [](mlir::Operation* user) { return mlir::isa<gpm::GPMDialect>(user->getDialect()); })) {
+   if (llvm::any_of(root.getUsers(), [](mlir::Operation* user) { return !isPatternConsumer(user); })) {
       return rootOp->emitOpError("result is read both by graph patterns and by relational operators");
    }
    auto pattern = gengodb::compiler::dialect::gpm::unnest::readPattern(root);

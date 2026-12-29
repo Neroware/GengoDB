@@ -631,7 +631,7 @@ mlir::Value ConciseBoundedDescription::lower(mlir::Value stream, tuples::ColumnD
     out = expand(out, idRef, EdgeDirection::Outgoing, edgeRefType, edgeRef);
     out = emitEdgeToNode(out, edgeRef, edgeRefType.getFromMembers().getMembers()[0], subjectRef);
     out = wrapNode(out, subjectRef, subject);
-    out = lookupNode(stream, {edgeRef}, gsubop::IdentifierType::get(ctxt), nodeRefType, predicateRef,
+    out = lookupNode(out, {edgeRef}, gsubop::IdentifierType::get(ctxt), nodeRefType, predicateRef,
         [&](mlir::OpBuilder& b, mlir::Value, mlir::ValueRange args) -> mlir::Value {
             return b.create<gsubop::GetIdentifierOp>(loc, gsubop::IdentifierType::get(ctxt), args[0]);
         });

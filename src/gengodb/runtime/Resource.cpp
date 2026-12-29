@@ -18,5 +18,11 @@ int64_t IRI::hash(VarLen32 iri) {
 VarLen32 IRI::toBracketed(VarLen32 iri) {
     return VarLen32::fromString("<" + std::string(iri.data(), iri.getLen()) + ">");
 }
+int32_t Resource::nodeType(PropertyGraph::NodeEntry* ref) {
+    if (ref->payload >= 0) return static_cast<int32_t>(rdf4cpp::storage::identifier::RDFNodeType::Literal);
+    auto* node = reinterpret_cast<uint8_t*>(ref);
+    auto* graph = reinterpret_cast<PropertyGraph*>(GraphStorage::graphPtr(node));
+    return graph->getMetadata().type_id(GraphStorage::nodeId(node));
+}
 
 } // namespace lingodb::runtime
