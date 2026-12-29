@@ -137,30 +137,32 @@ class TripleHelper : public GraphPatternHelper {
     mlir::Value emitTruthDegree(mlir::Value stream, gsubop::EdgeRefType edgeRefType, tuples::ColumnRefAttr edgeRef);
 }; // TripleHelper
 
-class PathPatternHelper : public GraphPatternHelper {
+class PathClosureHelper : public GraphPatternHelper {
     public:
     struct PathTerm {
         const tuples::Column* column = nullptr;
         IdentifierTermAttr ident;
         std::optional<size_t> paramId;
     };
-    PathPatternHelper(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef,
+    PathClosureHelper(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef,
         bool forward, bool zeroLength, llvm::ArrayRef<mlir::Attribute> predicates)
             : GraphPatternHelper(rewriter, localGraphs, op, graphRef), inputGraph(getGraph()),
             forward(forward), zeroLength(zeroLength), predicates(predicates.begin(), predicates.end()) {}
 
     void addAnchor(mlir::Value stream, tuples::ColumnRefAttr idRef) { anchors.push_back({stream, idRef}); }
+    mlir::Value lower(mlir::Value stream, const PathTerm& startNode, const PathTerm& endNode);
+
+    private:
     mlir::Value emitFrontier(Member& anchorKey, mlir::Value& anchors);
     mlir::Value emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen);
     mlir::Value emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen);
     mlir::Value finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node);
 
-    private:
     NamedGraph inputGraph;
     bool forward, zeroLength;
     llvm::SmallVector<mlir::Attribute> predicates;
     llvm::SmallVector<std::pair<mlir::Value, tuples::ColumnRefAttr>> anchors;
-}; // PathPatternHelper
+}; // PathClosureHelper
 
 } // namespace gengodb::compiler::dialect::gpm::lowering
 

@@ -333,11 +333,10 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
       : mlir::OpConversionPattern<gpm::PathOp>(typeConverter, context), graphs(graphs) {}
 
    LogicalResult matchAndRewrite(gpm::PathOp pathOp, OpAdaptor adaptor, ConversionPatternRewriter& rewriter) const override {
-      using PathTerm = PathPatternHelper::PathTerm;
+      using PathTerm = PathClosureHelper::PathTerm;
       auto* ctxt = rewriter.getContext();
       auto loc = pathOp.getLoc();
       auto& memberManager = ctxt->getLoadedDialect<subop::SubOperatorDialect>()->getMemberManager();
-      auto i32Type = rewriter.getI32Type();
 
       PathTerm terms[2];
       for (auto [i, term] : llvm::enumerate(std::array<mlir::Attribute, 2>{pathOp.getS(), pathOp.getO()})) {
@@ -364,7 +363,7 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
 
       NamedGraphMapper localGraphs;
       localGraphs[pathOp.getGraphRef().getName()] = graphIt->second;
-      PathPatternHelper emitter(rewriter, localGraphs, pathOp, pathOp.getGraphRef(), forward, zeroLength, predicates);
+      PathClosureHelper emitter(rewriter, localGraphs, pathOp, pathOp.getGraphRef(), forward, zeroLength, predicates);
       std::string group, graph;
       std::tie(group, graph) = emitter.getGraphName();
 
@@ -405,19 +404,7 @@ class PathLowering : public mlir::OpConversionPattern<gpm::PathOp> {
             return edgeEndpointId(graphStream, true, predicates, idRef);
          });
       }
-      auto anchorKey = createMember(ctxt, "path_anchor", i32Type);
-      mlir::Value anchors;
-      mlir::Value frontier = emitter.emitFrontier(anchorKey, anchors);
-
-      subop::Member visitedStart;
-      subop::Member visitedNode;
-      subop::Member visitedSeen;
-      subop::MapType visitedType;
-      mlir::Value visited = emitter.emitVisited(anchorKey, anchors, visitedType, visitedStart, visitedNode, visitedSeen);
-
-      visited = emitter.emitStep(frontier, visited, visitedType, visitedSeen);
-
-      mlir::Value lowered = emitter.finish(adaptor.getRel(), visited, terms[0], terms[1], visitedStart, visitedNode);
+      mlir::Value lowered = emitter.lower(adaptor.getRel(), terms[0], terms[1]);
       replaceGraphPatternOp(pathOp, lowered, rewriter);
       return success();
    }

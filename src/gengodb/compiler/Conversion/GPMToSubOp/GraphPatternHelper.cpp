@@ -386,7 +386,18 @@ mlir::Value TripleHelper::emitTerm(mlir::Value stream, mlir::Attribute term, Mem
     return finish(stream, term, rawRef);
 }
 
-mlir::Value PathPatternHelper::emitFrontier(Member& anchorKey, mlir::Value& anchors) {
+mlir::Value PathClosureHelper::lower(mlir::Value stream, const PathTerm& startNode, const PathTerm& endNode) {
+    assert(!anchors.empty() && "path closure needs at least one anchor");
+    auto anchorKey = createMember(ctxt, "path_anchor", rewriter.getI32Type());
+    mlir::Value anchorSet;
+    mlir::Value frontier = emitFrontier(anchorKey, anchorSet);
+    subop::MapType visitedType;
+    subop::Member start, node, seen;
+    mlir::Value visited = emitVisited(anchorKey, anchorSet, visitedType, start, node, seen);
+    visited = emitStep(frontier, visited, visitedType, seen);
+    return finish(stream, visited, startNode, endNode, start, node);
+}
+mlir::Value PathClosureHelper::emitFrontier(Member& anchorKey, mlir::Value& anchors) {
     auto i32Type = rewriter.getI32Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
     auto anchorsType = subop::MapType::get(ctxt, createStateMembersAttr(ctxt, {anchorKey}), createStateMembersAttr(ctxt, {}), false);
@@ -406,7 +417,7 @@ mlir::Value PathPatternHelper::emitFrontier(Member& anchorKey, mlir::Value& anch
     rewriter.create<subop::MaterializeOp>(loc, scan, frontier, subop::ColumnRefMemberMappingAttr::get(ctxt, {{f0Start, idRef}, {f0Node, idRef}}));
     return frontier;
 }
-mlir::Value PathPatternHelper::emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen) {
+mlir::Value PathClosureHelper::emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen) {
     auto i32Type = rewriter.getI32Type();
     auto i1Type = rewriter.getI1Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
@@ -425,7 +436,7 @@ mlir::Value PathPatternHelper::emitVisited(const Member& anchorKey, mlir::Value 
     }
     return visited;
 }
-mlir::Value PathPatternHelper::emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen) {
+mlir::Value PathClosureHelper::emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen) {
     auto i32Type = rewriter.getI32Type();
     auto i1Type = rewriter.getI1Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
@@ -500,7 +511,7 @@ mlir::Value PathPatternHelper::emitStep(mlir::Value frontier, mlir::Value visite
     }
     return visited;
 }
-mlir::Value PathPatternHelper::finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node) {
+mlir::Value PathClosureHelper::finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node) {
     auto i32Type = rewriter.getI32Type();
     auto tupleStreamType = tuples::TupleStreamType::get(ctxt);
     const PathTerm& anchor = forward ? startNode : endNode;
