@@ -1,0 +1,4 @@
+# constant and variable
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:loop ?x WHERE { ?x ex:knows ex:carol }

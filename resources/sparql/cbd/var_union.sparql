@@ -1,0 +1,4 @@
+# variable from a UNION
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { { ?x ex:owns ?y } UNION { ?x ex:drives ?y } }

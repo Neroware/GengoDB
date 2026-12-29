@@ -1,0 +1,4 @@
+# a node without outgoing edges: empty description
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:pizza

@@ -1,0 +1,4 @@
+# blank node as starting node
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?b WHERE { ex:alice ex:address ?b }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Offline tool: computes golden answer sets for the real SPARQL query files
-under resources/sparql/{coffee,bsbm}/ (including group subdirectories such as
+under resources/sparql/{coffee,bsbm,cbd}/ (including group subdirectories such as
 coffee/agg/, coffee/path/, ...; `errors/` subdirectories are skipped), using
 rdflib as an independent SPARQL engine, and writes them as JSON fixtures under
 tools/gengodb/oracle/golden/ -- picked up automatically by
@@ -19,18 +19,17 @@ against coffee.ttl for the GPM MLIR snippets), this runs the *actual*
   and the query is run against the dataset unmodified.
 - bsbm/*.sparql have no GRAPH clause and query the default graph, so
   product.ttl is loaded into a plain rdflib.Graph.
+- cbd/*.sparql (DESCRIBE) run against cbd.ttl, loaded as default graph and as named graph.
 
 bsbm/12.sparql (CONSTRUCT) is skipped: run-sparql rejects it outright
 ("not yet supported"), so there's nothing to check yet.
 
-DESCRIBE queries are checked as a (subject, predicate, object) table: run-sparql
-implements DESCRIBE as a rewrite to `SELECT DISTINCT ?subject ?predicate ?object`
-returning only rule 1 of the Concise Bounded Description (the outgoing triples
-of each described resource). rdflib computes the full CBD (rule 2: blank node
-closure, rule 3: reifications), so `Graph.cbd` is replaced by a rule-1-only
-version here; rdflib still decides *which* resources get described. rdflib 7.x
-crashes on `DESCRIBE *`, so such a query must name the variables to use instead
-in a `# oracle: describe-star ?a ?b ...` header line.
+DESCRIBE queries are checked as a (subject, predicate, object) table. run-sparql returns
+rules 1 and 2 of the Concise Bounded Description (outgoing triples and blank node closure),
+so rdflib's `Graph.cbd` runs without rule 3 (reifications). Resources are described in the
+default graph, so the stores of queries with DESCRIBE also hold the default graph that
+initialize.sparql loads. rdflib 7.x crashes on `DESCRIBE *`, so such a query must name the
+variables to use instead in a `# oracle: describe-star ?a ?b ...` header line.
 
 A `# oracle: rdflib-dedupe` header line deduplicates rdflib's rows: rdflib 7.x returns a
 `p*` pair twice when a cycle leads back to the start node, while SPARQL evaluates an
@@ -63,12 +62,12 @@ import rdflib_golden as golden
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 GOLDEN_DIR = os.path.join(os.path.dirname(__file__), "golden")
 
-COFFEE_GRAPH_IRI = "file://resources/ttl/coffee/coffee.ttl#rdf"
 SKIP = {"bsbm/12.sparql"}  # CONSTRUCT not yet supported
 # list of exclusions, due to rdflib issues
 SKIP_RDFLIB = {"coffee/agg/agg_expr_arg_error.sparql", "coffee/agg/agg_group_by_expr_noalias.sparql",
-               "coffee/agg/agg_computed_alias_chain.sparql"}
+               "coffee/agg/agg_computed_alias_chain.sparql", "cbd/group_having.sparql"}
 TRUTH_OF_RE = re.compile(r"\bTRUTH\s+(?:\S+\s+)?OF\b", re.IGNORECASE)  # fuzzy extension, not standard SPARQL
+DESCRIBE_RE = re.compile(r"^\s*DESCRIBE\b", re.IGNORECASE | re.MULTILINE)
 DESCRIBE_STAR_RE = re.compile(r"^#\s*oracle:\s*describe-star((?:\s+\?\w+)+)\s*$", re.MULTILINE)
 UNORDERED_CONCAT_RE = re.compile(r'^#\s*oracle:\s*unordered-concat\s+\?(\w+)\s+"((?:[^"\\]|\\.)*)"\s*$', re.MULTILINE)
 # rdflib 7.x returns a `p*` pair twice when a cycle leads back to the start node (zero-length match +
@@ -77,22 +76,23 @@ UNORDERED_CONCAT_RE = re.compile(r'^#\s*oracle:\s*unordered-concat\s+\?(\w+)\s+"
 RDFLIB_DEDUPE_RE = re.compile(r"^#\s*oracle:\s*rdflib-dedupe\s*$", re.MULTILINE)
 
 
-def cbd_rule1(self, resource, *, target_graph=None, include_reifications=True):
-    """Rule 1 of the Concise Bounded Description only: the triples with `resource` as subject.
-    This is all run-sparql's DESCRIBE returns (no blank node closure, no reifications)."""
-    subgraph = rdflib.Graph() if target_graph is None else target_graph
-    for triple in self.triples((resource, None, None)):
-        subgraph.add(triple)
-    return subgraph
+full_cbd = rdflib.Graph.cbd
 
 
-rdflib.Graph.cbd = cbd_rule1
+def cbd_without_reifications(self, resource, *, target_graph=None, include_reifications=False):
+    return full_cbd(self, resource, target_graph=target_graph, include_reifications=False)
 
 
-def load_coffee():
+rdflib.Graph.cbd = cbd_without_reifications
+
+
+def load_named(dataset, with_default):
+    """resources/ttl/<dataset>/<dataset>.ttl as named graph and optionally as default graph, like initialize.sparql"""
+    path = os.path.join(REPO, "resources/ttl", dataset, dataset + ".ttl")
     ds = rdflib.Dataset()
-    g = ds.graph(rdflib.URIRef(COFFEE_GRAPH_IRI))
-    g.parse(os.path.join(REPO, "resources/ttl/coffee/coffee.ttl"), format="turtle")
+    ds.graph(rdflib.URIRef(f"file://resources/ttl/{dataset}/{dataset}.ttl#rdf")).parse(path, format="turtle")
+    if with_default:
+        ds.default_graph.parse(path, format="turtle")
     return ds
 
 
@@ -103,7 +103,8 @@ def load_bsbm():
 
 
 def main():
-    stores = {"coffee": load_coffee(), "bsbm": load_bsbm()}
+    stores = {"coffee": load_named("coffee", False), "bsbm": load_bsbm(), "cbd": load_named("cbd", True)}
+    describe_stores = {"coffee": load_named("coffee", True)}
 
     for category, store in stores.items():
         paths = glob.glob(os.path.join(REPO, "resources/sparql", category, "**", "*.sparql"), recursive=True)
@@ -127,7 +128,8 @@ def main():
                 query_text, n = re.subn(r"^(\s*)DESCRIBE\s+\*", r"\1DESCRIBE" + star.group(1), query_text, count=1, flags=re.IGNORECASE | re.MULTILINE)
                 if n != 1:
                     sys.exit(f"{rel}: describe-star directive, but no DESCRIBE * in the query")
-            result = store.query(query_text)
+            describe = DESCRIBE_RE.search(query_text)
+            result = (describe_stores.get(category, store) if describe else store).query(query_text)
             if result.type == "DESCRIBE":
                 rows = [tuple(golden.term_key(t) for t in triple) for triple in result.graph]
                 result_vars = ["subject", "predicate", "object"]

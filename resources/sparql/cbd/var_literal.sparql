@@ -1,0 +1,4 @@
+# literals have no description
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?n WHERE { ?x ex:name ?n }

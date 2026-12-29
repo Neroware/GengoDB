@@ -1,0 +1,4 @@
+# bound in a named graph, described in the default graph
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { GRAPH <file://resources/ttl/cbd/cbd.ttl#rdf> { ?x ex:knows ?y } }

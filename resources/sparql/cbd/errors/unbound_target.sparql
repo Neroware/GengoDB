@@ -1,0 +1,4 @@
+# error: ?y is not bound in WHERE
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?y WHERE { ?x ex:name ?n }

@@ -1,0 +1,4 @@
+# both resources share the blank node of the car, which is described once
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ex:carol ex:dave

@@ -1,0 +1,6 @@
+# GROUP BY and HAVING select the solutions: ex:dave
+# expected (rdflib does not project variables of an aggregated DESCRIBE): 6 rows, the 3 triples of ex:dave and
+# 3 triples of the blank nodes behind ex:drives
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { ?x ?p ?o . ?x ex:drives ?c } GROUP BY ?x HAVING(COUNT(?p) > 2)

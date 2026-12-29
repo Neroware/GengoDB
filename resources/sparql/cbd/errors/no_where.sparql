@@ -1,0 +1,4 @@
+# error: a variable needs a WHERE clause
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x

@@ -1,0 +1,4 @@
+# the modifiers select the solutions, not the triples: ex:alice only
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { ?x ex:name ?n } ORDER BY ?n LIMIT 1

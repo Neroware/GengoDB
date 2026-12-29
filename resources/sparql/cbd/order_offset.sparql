@@ -1,0 +1,4 @@
+# second solution: ex:augsburg
+PREFIX ex: <http://example.org/>
+
+DESCRIBE ?x WHERE { ?x ex:name ?n } ORDER BY ?n LIMIT 1 OFFSET 1

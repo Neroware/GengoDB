@@ -1,0 +1,11 @@
+LOAD <file://resources/ttl/cbd/cbd.ttl> INTO GRAPH <file://resources/ttl/cbd/cbd.ttl#rdf>;
+LOAD <file://resources/ttl/cbd/cbd.ttl> INTO GRAPH <gengodb://sparql/settings/defaultGraph#rdf>;
+
+PREFIX db: <gengodb://sparql/settings/>
+DESCRIBE ?entity WHERE {
+    ?entity db:dataset <file://resources/ttl/cbd#dataset> .
+    <file://resources/ttl/cbd#dataset> db:namedGraph <file://resources/ttl/cbd/cbd.ttl#rdf> .
+    ?entity db:activeDataset <file://resources/ttl/cbd#dataset> .
+    ?entity db:persists true .
+    ?entity db:initialize true . 
+};
