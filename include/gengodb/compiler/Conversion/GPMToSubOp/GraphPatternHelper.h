@@ -85,6 +85,7 @@ struct GraphPatternHelper {
     mlir::Value lookupEdge(mlir::Value stream, llvm::ArrayRef<tuples::ColumnRefAttr> columns, mlir::Type keyType,
         gsubop::EdgeRefType& edgeRefType, tuples::ColumnRefAttr& edgeRef, BuildKeyFn buildKey, RefApplyFn refineScan = nullptr, RefApplyFn refineLookup = nullptr);
     mlir::Value nodeId(mlir::Value stream, IdentifierTermAttr ident, tuples::ColumnRefAttr& idRef, std::optional<size_t> paramId = std::nullopt);
+    mlir::Value expand(mlir::Value stream, tuples::ColumnRefAttr nodeIdRef, EdgeDirection direction, gsubop::EdgeRefType& edgeRefType, tuples::ColumnRefAttr& edgeRef);
     mlir::Value step(mlir::Value stream, tuples::ColumnRefAttr fromRef, bool outgoing, llvm::ArrayRef<mlir::Attribute> predicates, tuples::ColumnRefAttr& toRef);
 
     void setUseEdgeWeights(bool useEdgeWeights) { this->useEdgeWeights = useEdgeWeights; }
@@ -144,6 +145,7 @@ class PathClosureHelper : public GraphPatternHelper {
         IdentifierTermAttr ident;
         std::optional<size_t> paramId;
     };
+    using StepFn = llvm::function_ref<mlir::Value(mlir::Value stream, tuples::ColumnRefAttr nodeRef, tuples::ColumnRefAttr& reachedRef)>;
     PathClosureHelper(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef,
         bool forward, bool zeroLength, llvm::ArrayRef<mlir::Attribute> predicates)
             : GraphPatternHelper(rewriter, localGraphs, op, graphRef), inputGraph(getGraph()),
@@ -152,10 +154,10 @@ class PathClosureHelper : public GraphPatternHelper {
     void addAnchor(mlir::Value stream, tuples::ColumnRefAttr idRef) { anchors.push_back({stream, idRef}); }
     mlir::Value lower(mlir::Value stream, const PathTerm& startNode, const PathTerm& endNode);
 
-    private:
+    protected:
     mlir::Value emitFrontier(Member& anchorKey, mlir::Value& anchors);
     mlir::Value emitVisited(const Member& anchorKey, mlir::Value anchors, subop::MapType& type, subop::Member& start, subop::Member& node, subop::Member& seen);
-    mlir::Value emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen);
+    mlir::Value emitStep(mlir::Value frontier, mlir::Value visited, subop::MapType type, const subop::Member& seen, StepFn buildStep);
     mlir::Value finish(mlir::Value stream, mlir::Value visited, const PathTerm& startNode, const PathTerm& endNode, const Member& start, const Member& node);
 
     NamedGraph inputGraph;
@@ -163,6 +165,21 @@ class PathClosureHelper : public GraphPatternHelper {
     llvm::SmallVector<mlir::Attribute> predicates;
     llvm::SmallVector<std::pair<mlir::Value, tuples::ColumnRefAttr>> anchors;
 }; // PathClosureHelper
+
+// Concise Bounded Description without reification
+class ConciseBoundedDescription : public PathClosureHelper {
+    public:
+    ConciseBoundedDescription(mlir::ConversionPatternRewriter& rewriter, NamedGraphMapper& localGraphs, mlir::Operation* op, tuples::ColumnRefAttr graphRef)
+        : PathClosureHelper(rewriter, localGraphs, op, graphRef, /*forward=*/true, /*zeroLength=*/true, /*predicates=*/{}) {}
+
+    void addResource(IdentifierTermAttr ident, std::optional<size_t> paramId);
+    void addResources(mlir::Value solutions, llvm::ArrayRef<tuples::ColumnRefAttr> columns);
+    mlir::Value lower(mlir::Value stream, tuples::ColumnDefAttr subject, tuples::ColumnDefAttr predicate, tuples::ColumnDefAttr object);
+
+    private:
+    mlir::Value filterBound(mlir::Value stream, tuples::ColumnRefAttr& valueRef);
+    mlir::Value filterBlankNodes(mlir::Value stream, tuples::ColumnRefAttr nodeRef);
+}; // ConciseBoundedDescription
 
 } // namespace gengodb::compiler::dialect::gpm::lowering
 
